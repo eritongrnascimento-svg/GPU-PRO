@@ -1,3 +1,4 @@
+#include "app_name.h"
 #include "update_manager.h"
 #include <archive.h>
 #include <archive_entry.h>
@@ -103,7 +104,7 @@ void UpdateManager::check() {
       }
       bool ready = officialUrl(release.assetUrl) && officialUrl(release.checksumUrl) &&
         release.assetUrl.path().contains("/download/" + tag + "/") && release.checksumUrl.path().contains("/download/" + tag + "/");
-      emit message(ready ? "GPU-PRO " + version + " disponível. Será criado backup antes da instalação." : "Release encontrada, mas pacote x86_64 ou SHA256SUMS.txt está ausente");
+      emit message(ready ? APP_NAME " " + version + " disponível. Será criado backup antes da instalação." : "Release encontrada, mas pacote x86_64 ou SHA256SUMS.txt está ausente");
       emit checked(version, ready);
     });
 }
@@ -203,7 +204,7 @@ bool UpdateManager::installArchive(QString archiveFile, QByteArray expected, QSt
     error += rolledBack ? " · Versão anterior restaurada" : " · Restauração incompleta: " + rollbackError;
     return false;
   }
-  emit message("Atualização instalada. Backup: " + saved + ". Reinicie o GPU-PRO. O helper administrativo não foi substituído.");
+  emit message("Atualização instalada. Backup: " + saved + ". Reinicie o " APP_NAME ". O helper administrativo não foi substituído.");
   return true;
 }
 void UpdateManager::downloadAndInstall() {

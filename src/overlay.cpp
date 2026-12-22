@@ -1,3 +1,4 @@
+#include "app_name.h"
 // Independent GTK3 / X11 / Cairo / Pango HUD, based on the supplied VTC
 // architecture.
 #include "model.h"
@@ -253,7 +254,7 @@ int overlayChild(int argc, char **argv) {
   socklen_t length = sizeof addr;
   getsockname(h.socket, reinterpret_cast<sockaddr *>(&addr), &length);
   h.window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-  gtk_window_set_title(GTK_WINDOW(h.window), "GPU-PRO HUD");
+  gtk_window_set_title(GTK_WINDOW(h.window), APP_NAME " HUD");
   gtk_window_set_decorated(GTK_WINDOW(h.window), FALSE);
   gtk_window_set_resizable(GTK_WINDOW(h.window), FALSE);
   gtk_window_set_keep_above(GTK_WINDOW(h.window), TRUE);

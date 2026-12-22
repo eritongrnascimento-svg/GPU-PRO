@@ -1,8 +1,9 @@
+#include "app_name.h"
 #include "window.h"
 #include "update_manager.h"
 #include "driver_packages.h"
 QWidget *MainWindow::updatesPage() {
-  auto *root = page("GPU-PRO · Atualizações e backup");
+  auto *root = page(APP_NAME " · Atualizações e backup");
   auto *layout = qobject_cast<QVBoxLayout *>(root->layout());
   const bool debInstall = qEnvironmentVariable("APPIMAGE").isEmpty() && QCoreApplication::applicationDirPath().startsWith("/usr/lib/gpu-pro/");
   bool managed = !qEnvironmentVariable("APPIMAGE").isEmpty() || QCoreApplication::applicationDirPath().startsWith("/usr/lib/gpu-pro/");
@@ -26,7 +27,7 @@ QWidget *MainWindow::updatesPage() {
   previousReleases->setObjectName("previousReleasesButton");
   previousReleases->setToolTip("Lista os pacotes antigos por versão, com links diretos para download.");
   downloadRow->addWidget(previousReleases); layout->addLayout(downloadRow);
-  auto *restart = new QPushButton("Reiniciar GPU-PRO"); layout->addWidget(restart);
+  auto *restart = new QPushButton("Reiniciar " APP_NAME); layout->addWidget(restart);
   restart->setEnabled(false);
   auto *details = new QLabel(
       "O pacote é verificado por SHA-256 publicado na mesma release, extraído em uma área temporária "
@@ -45,13 +46,13 @@ QWidget *MainWindow::updatesPage() {
   layout->addWidget(systemControls());
   auto *licenses = new QPushButton("Licenças e componentes de terceiros"); layout->addWidget(licenses);
   connect(licenses, &QPushButton::clicked, this, [this] {
-    QDialog dialog(this); dialog.setWindowTitle("GPU-PRO · Licenças"); dialog.resize(850, 640);
+    QDialog dialog(this); dialog.setWindowTitle(APP_NAME " · Licenças"); dialog.resize(850, 640);
     auto *body = new QVBoxLayout(&dialog);
-    auto *notice = new QLabel("GPU-PRO utiliza Qt sob LGPLv3 e outras bibliotecas de terceiros. "
+    auto *notice = new QLabel(APP_NAME " utiliza Qt sob LGPLv3 e outras bibliotecas de terceiros. "
         "As restrições do código original não limitam os direitos dessas bibliotecas.");
     notice->setWordWrap(true); body->addWidget(notice);
     auto *tabs = new QTabWidget; body->addWidget(tabs, 1);
-    for (auto item : QList<QPair<QString, QString>>{{"GPU-PRO", ":/LICENSE"}, {"Avisos", ":/NOTICE"},
+    for (auto item : QList<QPair<QString, QString>>{{APP_NAME, ":/LICENSE"}, {"Avisos", ":/NOTICE"},
         {"LGPLv3", ":/docs/licenses/LGPL-3.0.txt"}, {"GPLv3", ":/docs/licenses/GPL-3.0.txt"},
         {"LGPLv2.1", ":/docs/licenses/LGPL-2.1.txt"}}) {
       auto *text = new QPlainTextEdit; text->setReadOnly(true);
@@ -71,6 +72,21 @@ QWidget *MainWindow::updatesPage() {
   keepInTray->setChecked(!offline && QSettings().value("ui/keepInTray",false).toBool());
   keepInTray->setEnabled(!offline && QSystemTrayIcon::isSystemTrayAvailable());
   behaviorLayout->addWidget(keepInTray);
+  auto *themeRow=new QHBoxLayout; themeRow->addWidget(new QLabel("Tema da interface"));
+  auto *themeChoice=new QComboBox; themeChoice->addItem("Dinâmico pela GPU (cor do fabricante)","gpu");
+  themeChoice->addItem("Gurim (cobalto e amarelo)","gurim");
+  themeChoice->addItem("Cor de destaque do sistema","sistema");
+#ifdef GPUPRO_GURIM
+  const QString themeDefault="sistema";
+#else
+  const QString themeDefault="gpu";
+#endif
+  themeChoice->setCurrentIndex(qMax(0,themeChoice->findData(QSettings().value("ui/theme",themeDefault).toString())));
+  themeRow->addWidget(themeChoice,1); behaviorLayout->addLayout(themeRow);
+  connect(themeChoice,qOverload<int>(&QComboBox::currentIndexChanged),this,[this,themeChoice]{
+    if(!offline)QSettings().setValue("ui/theme",themeChoice->currentData().toString());
+    applyTheme();
+  });
   auto *neonMotion=new QCheckBox("Animar luzes neon dos cards (desative para gravações, se necessário)");
   neonMotion->setChecked(offline || QSettings().value("ui/neonMotion",true).toBool());
   qApp->setProperty("gpuProNeonMotion",neonMotion->isChecked());
@@ -108,7 +124,7 @@ QWidget *MainWindow::updatesPage() {
   connect(install, &QPushButton::clicked, this, [this, manager, allowed, install, debInstall] {
     if (debInstall) return;
     if (!allowed()) return;
-    if (QMessageBox::question(this, "Atualizar GPU-PRO", "Baixar a release oficial e preservar a versão atual? AppImage será substituído no mesmo caminho; instalações portáteis serão atualizadas após o backup.") != QMessageBox::Yes) return;
+    if (QMessageBox::question(this, "Atualizar " APP_NAME, "Baixar a release oficial e preservar a versão atual? AppImage será substituído no mesmo caminho; instalações portáteis serão atualizadas após o backup.") != QMessageBox::Yes) return;
     install->setEnabled(false); manager->downloadAndInstall();
   });
   connect(manager, &UpdateManager::finished, this, [restart](bool installed) { restart->setEnabled(installed); });
@@ -123,7 +139,7 @@ QWidget *MainWindow::updatesPage() {
     if (QMessageBox::question(this, "Restaurar backup", "Restaurar os arquivos da versão anterior nesta instalação? Os resultados dos testes serão preservados.") != QMessageBox::Yes) return;
     if(manager->format()!="portable"){manager->restoreManaged();return;}
     QString error; bool ok = manager->restore({}, error);
-    state->setText(ok ? "Backup restaurado. Reinicie o GPU-PRO." : error); restart->setEnabled(ok);
+    state->setText(ok ? "Backup restaurado. Reinicie o " APP_NAME "." : error); restart->setEnabled(ok);
   });
   connect(releases, &QPushButton::clicked, this, [] { QDesktopServices::openUrl(QUrl("https://github.com/eritongrnascimento-svg/GPU-PRO/releases/latest")); });
   connect(previousReleases, &QPushButton::clicked, this, [] { QDesktopServices::openUrl(QUrl("https://github.com/eritongrnascimento-svg/GPU-PRO/blob/main/docs/VERSOES-ANTERIORES.md")); });
@@ -135,13 +151,13 @@ QWidget *MainWindow::updatesPage() {
     connect(simulation,qOverload<int,QProcess::ExitStatus>(&QProcess::finished),this,[this,simulation,timer,package,version,restoring,state,restart](int code,QProcess::ExitStatus exit){
       timer->stop();driverBusy=false;setTesting(false);QString text=QString::fromUtf8(simulation->readAllStandardOutput())+QString::fromUtf8(simulation->readAllStandardError());simulation->deleteLater();
       if(code!=0||exit!=QProcess::NormalExit){state->setText("Simulação APT recusada; nada instalado.\n"+text);return;}
-      QMessageBox confirm(QMessageBox::Question,restoring?"Restaurar GPU-PRO anterior":"Instalar atualização GPU-PRO","Pacote verificado: GPU-PRO "+version+"\nA versão anterior foi preservada. Confira os pacotes adicionados/removidos nos detalhes. Abrir autenticação do sistema e confirmar no APT?",QMessageBox::Yes|QMessageBox::No,this);confirm.setDetailedText(text);confirm.setDefaultButton(QMessageBox::No);
+      QMessageBox confirm(QMessageBox::Question,restoring?"Restaurar " APP_NAME " anterior":"Instalar atualização " APP_NAME,"Pacote verificado: " APP_NAME " "+version+"\nA versão anterior foi preservada. Confira os pacotes adicionados/removidos nos detalhes. Abrir autenticação do sistema e confirmar no APT?",QMessageBox::Yes|QMessageBox::No,this);confirm.setDetailedText(text);confirm.setDefaultButton(QMessageBox::No);
       if(confirm.exec()!=QMessageBox::Yes)return;
       QStringList command{"/usr/bin/apt-get","install"};if(restoring)command<<"--allow-downgrades";command<<package;
       startNativeTransaction(command,[this,state,restart,version](int result){
         QProcess query;query.setProcessEnvironment(nativeEnvironment());query.start("/usr/bin/dpkg-query",{"-W","-f=${Version}","gpu-pro"});query.waitForFinished(5000);
         bool ok=result==0&&QString::fromUtf8(query.readAllStandardOutput()).trimmed()==version;
-        state->setText(ok?"Pacote GPU-PRO "+version+" confirmado no sistema. Reinicie o painel.":"Terminal encerrado; versão esperada não confirmada. Confira o resultado do APT.");restart->setEnabled(ok);
+        state->setText(ok?"Pacote " APP_NAME " "+version+" confirmado no sistema. Reinicie o painel.":"Terminal encerrado; versão esperada não confirmada. Confira o resultado do APT.");restart->setEnabled(ok);
       });
     });
     connect(simulation,&QProcess::errorOccurred,this,[this,simulation,timer,state](QProcess::ProcessError error){if(error==QProcess::FailedToStart){timer->stop();driverBusy=false;setTesting(false);state->setText(simulation->errorString());simulation->deleteLater();}});

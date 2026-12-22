@@ -222,6 +222,7 @@ private:
   void notify(QString, QString = {});
   void log(QString);
   void applyTheme();
+  QString themeAccent() const;
   void saveOverlay();
   void startHud();
   void refreshProcesses();
@@ -307,5 +308,6 @@ signals:
 
 protected:
   void closeEvent(QCloseEvent *) override;
+  class Moldura *moldura = nullptr;  // barra e cantos do Gurim OS (só no pacote do Gurim)
   bool eventFilter(QObject *, QEvent *) override;
 };

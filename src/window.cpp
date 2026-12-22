@@ -1,3 +1,5 @@
+#include "app_name.h"
+#include "moldura.h"
 #include "window.h"
 #include "frame_feed.h"
 #include "stability_chart.h"
@@ -86,13 +88,18 @@ QWidget *MainWindow::page(QString title) {
   l->addWidget(label(title, 21));
   return w;
 }
+static QString temaInterface();
 MainWindow::MainWindow(bool preview) : offline(preview), codecSuite(this) {
   repository = std::make_unique<Repository>(offline ? QString(":memory:")
                                                     : configRoot() + "/results.sqlite");
+#ifdef GPUPRO_GURIM
+  resize(1240, 780);  // paisagem, como os outros apps do Gurim
+#else
   resize(1240, 900);
+#endif
   setWindowIcon(Branding::windowIcon(QColor("#76b900")));
   setMinimumSize(980, 700);
-  setWindowTitle("GPU-PRO · 1.0.0");
+  setWindowTitle(APP_NAME " · 1.0.0");
   if (!offline)
     overlayConfig = OverlayConfig::fromJson(
         QJsonDocument::fromJson(readText(configRoot() + "/overlay.json").toUtf8()).object());
@@ -115,7 +122,7 @@ MainWindow::MainWindow(bool preview) : offline(preview), codecSuite(this) {
   auto *brandIcon = new QLabel;
   brandIcon->setPixmap(Branding::windowIcon(QColor("#76b900")).pixmap(26, 26));
   brandRow->addWidget(brandIcon);
-  auto *brand = label("GPU-PRO", 18);
+  auto *brand = label(APP_NAME, 18);
   brand->setObjectName("brand");
   brandRow->addWidget(brand, 1);
   sb->addLayout(brandRow);
@@ -224,7 +231,7 @@ MainWindow::MainWindow(bool preview) : offline(preview), codecSuite(this) {
   });
   connect(exportLogs, &QPushButton::clicked, this, [this] {
     auto path =
-        QFileDialog::getSaveFileName(this, "Salvar logs", QDir::homePath() + "/GPU-PRO.log");
+        QFileDialog::getSaveFileName(this, "Salvar logs", QDir::homePath() + "/" APP_NAME ".log");
     if (path.isEmpty())
       return;
     QString e;
@@ -267,9 +274,10 @@ MainWindow::MainWindow(bool preview) : offline(preview), codecSuite(this) {
   sb->addWidget(sidebarVerse);
   showVerse();
   sb->addStretch();
-  sb->addWidget(label("   Linux · MultiGPU\n   NVIDIA / AMD / Intel\n   v0.8"));
+  sb->addWidget(label("   Linux · MultiGPU\n   NVIDIA / AMD / Intel\n   v1.0"));
   main->addWidget(sidebar);
   main->addLayout(right, 1);
+  if (Moldura::usar()) moldura = new Moldura(this, central, sidebar);
   connect(pages, &QStackedWidget::currentChanged, this, [this](int index) {
     for (auto *b : navigation) {
       b->setProperty("active", b->property("page").toInt() == index);
@@ -471,15 +479,23 @@ MainWindow::MainWindow(bool preview) : offline(preview), codecSuite(this) {
     notify("Teste interrompido por ausência de progresso");
   });
   auto *neonTimer = new QTimer(this);
-  neonTimer->setInterval(40);
-  connect(neonTimer, &QTimer::timeout, this, [this] {
-    for (auto *card : findChildren<NeonCard *>())
-      if (isVisible() && qApp->property("gpuProNeonMotion").toBool() && card->isVisible()) card->update();
-  });
+  neonTimer->setTimerType(Qt::PreciseTimer);
+  neonTimer->setInterval(16);
+  connect(neonTimer, &QTimer::timeout, this, &NeonCard::avancar);
   neonTimer->start();
   clockProcess.setProcessEnvironment(nativeEnvironment());
   setupTray();
   applyTheme();
+  // Trocou a cor de destaque nas Configurações: o app acompanha aberto
+  auto *cores = new QFileSystemWatcher(this);
+  const QString pasta = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+  cores->addPath(pasta + "/kdeglobals");
+  connect(cores, &QFileSystemWatcher::fileChanged, this, [this, cores, pasta] {
+    QTimer::singleShot(250, this, [this, cores, pasta] {
+      if (!cores->files().contains(pasta + "/kdeglobals")) cores->addPath(pasta + "/kdeglobals");
+      if (temaInterface() == "sistema" && QColor(themeAccent()) != brandingAccent) applyTheme();
+    });
+  });
   navigation[0]->setProperty("active", true);
 }
 MainWindow::~MainWindow() {
@@ -550,7 +566,7 @@ void MainWindow::openLogExcerpt(const QString &line) {
   view->setReadOnly(true);
   view->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
   QString html = "<div style='color:#8a8a8a'>" + before.join("<br>").toHtmlEscaped().replace("&lt;br&gt;", "<br>") + "</div>";
-  html += "<pre style='border:1px solid " + QColor(gpus.value(selected).accent()).name() + ";padding:8px;white-space:pre-wrap'>" + readable.toHtmlEscaped() + "</pre>";
+  html += "<pre style='border:1px solid " + QColor(themeAccent()).name() + ";padding:8px;white-space:pre-wrap'>" + readable.toHtmlEscaped() + "</pre>";
   html += "<div style='color:#8a8a8a'>" + after.join("<br>").toHtmlEscaped().replace("&lt;br&gt;", "<br>") + "</div>";
   view->setHtml(html);
   layout->addWidget(view, 1);
@@ -603,7 +619,7 @@ static void recordLine(QStringList &lines, const QString &text, bool notify) {
   // Cópia diária, como no Windows (%LOCALAPPDATA%\GPU-PRO\logs).
   const QString folder = configRoot() + "/logs";
   QDir().mkpath(folder);
-  QFile file(folder + "/GPU-PRO-" + now.toString("yyyy-MM-dd") + ".log");
+  QFile file(folder + "/" APP_NAME "-" + now.toString("yyyy-MM-dd") + ".log");
   if (file.open(QIODevice::Append | QIODevice::Text)) file.write((line + '\n').toUtf8());
 }
 void MainWindow::log(QString s) {
@@ -626,18 +642,73 @@ void MainWindow::notify(QString title, QString detail) {
     if (centralTabs) centralTabs->setTabText(0, QString("Notificações (%1)").arg(notifications->count()));
   }
 }
+static double luminancia(const QColor &c) {
+  auto l = [](double x) { return x <= .04045 ? x / 12.92 : std::pow((x + .055) / 1.055, 2.4); };
+  return .2126 * l(c.redF()) + .7152 * l(c.greenF()) + .0722 * l(c.blueF());
+}
+// Cor de destaque do Plasma, clareada só até ler bem no fundo marinho (como nos outros apps do Gurim).
+static QString destaqueDoSistema() {
+  QFile f(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/kdeglobals");
+  QString grupo, destaque, selecao;
+  if (f.open(QIODevice::ReadOnly | QIODevice::Text))
+    for (const QString &bruta : QString::fromUtf8(f.readAll()).split('\n')) {
+      const QString linha = bruta.trimmed();
+      if (linha.startsWith('[')) grupo = linha;
+      else if (grupo == "[General]" && linha.startsWith("AccentColor=")) destaque = linha.mid(12);
+      else if (grupo == "[Colors:Selection]" && linha.startsWith("BackgroundNormal=")) selecao = linha.mid(17);
+    }
+  for (const QString &texto : {destaque, selecao}) {
+    const auto partes = texto.split(',');
+    QColor cor = partes.size() >= 3 ? QColor(partes[0].toInt(), partes[1].toInt(), partes[2].toInt()) : QColor(texto.left(7));
+    if (texto.isEmpty() || !cor.isValid()) continue;
+    const double fundo = luminancia(QColor("#141e3a"));
+    for (int i = 0; i < 101 && (luminancia(cor) + .05) / (fundo + .05) < 4.5; ++i)
+      cor = QColor::fromHslF(qMax(0.f, cor.hslHueF()), cor.hslSaturationF(), qMin(1.f, cor.lightnessF() + .01f));
+    return cor.name();
+  }
+  return "#F6B800";
+}
+// Tema da interface: "gpu" (cor do fabricante da GPU ativa), "gurim" (cobalto e amarelo) ou "sistema"
+// (cobalto com a cor de destaque escolhida no Plasma).
+static QString temaInterface() {
+#ifdef GPUPRO_GURIM
+  return QSettings().value("ui/theme", "sistema").toString();
+#else
+  return QSettings().value("ui/theme", "gpu").toString();
+#endif
+}
+QString MainWindow::themeAccent() const {
+  if (temaInterface() == "gurim") return "#F6B800";
+  if (temaInterface() == "sistema") return destaqueDoSistema();
+  return selected >= 0 && selected < gpus.size() ? gpus[selected].accent() : "#76b900";
+}
 void MainWindow::applyTheme() {
   QString vendor = selected >= 0 && selected < gpus.size() ? gpus[selected].vendor : "GPU";
   if (auto *brand = findChild<QLabel *>("brand"))
-    brand->setText("GPU-PRO");
+    brand->setText(APP_NAME);
   Q_UNUSED(vendor);
 
-  QString c = selected >= 0 && selected < gpus.size() ? gpus[selected].accent() : "#76b900";
+  QString c = themeAccent();
+  const bool gurim = temaInterface() != "gpu";
+  qApp->setProperty("gpuProTemaGurim", gurim);
   updateBranding(QColor(c));
-  setStyleSheet(QString(R"(
+  QString folha = QString(R"(
  QWidget#contentPage{background:#0a0a0e;} QScrollBar:vertical{background:#14141b;width:12px;margin:0;} QScrollBar::handle:vertical{background:#464657;min-height:32px;border-radius:5px;} QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;} QTableCornerButton::section{background:#1c1c22;border:0;} QMainWindow,QStackedWidget{background:#0a0a0e;} QWidget{color:#e0e0e0;font-family:'Noto Sans',sans-serif;font-size:12px;} QFrame#sidebar{background:#121214;border-right:1px solid #242426;} QLabel#brand{color:%1;} QPushButton#nav{background:transparent;color:#aaa;text-align:left;padding:11px 14px;border:0;border-left:3px solid transparent;font-weight:600;} QPushButton#nav:hover{background:#1b1b20;color:white;} QPushButton#nav[active=true]{background:#1b1b20;color:white;border-left:3px solid %1;} QGroupBox{background:#141418;border:1px solid #29292d;border-radius:8px;margin-top:10px;padding:18px 10px 10px;font-weight:700;color:%1;} QGroupBox::title{subcontrol-origin:margin;left:10px;padding:0 5px;} QComboBox,QSpinBox,QDoubleSpinBox,QLineEdit{background:#1e1e24;border:1px solid #38383e;border-radius:4px;padding:7px;color:white;min-height:18px;} QComboBox QAbstractItemView{background:#202024;selection-background-color:%1;} QPushButton{background:%1;color:#090909;font-weight:700;border:0;border-radius:4px;padding:9px 13px;} QPushButton:disabled{background:#29292d;color:#888;} QPushButton:hover{border:1px solid #aaa;} QPlainTextEdit,QListWidget,QTableWidget{background:#111115;border:1px solid #29292d;color:#ddd;selection-background-color:#343440;} QHeaderView::section{background:#1c1c22;color:#ccc;border:0;padding:7px;} QProgressBar{background:#16161b;border:1px solid #303036;border-radius:4px;text-align:center;min-height:20px;} QProgressBar::chunk{background:%1;} QScrollArea{border:0;background:transparent;} QSlider::groove:horizontal{background:#303039;height:10px;border-radius:5px;} QSlider::sub-page:horizontal{background:%1;border-radius:5px;} QSlider::handle:horizontal{background:#eeeeee;border:2px solid %1;width:20px;margin:-6px 0;border-radius:7px;} QTabWidget::pane{border:1px solid #29292d;} QTabBar::tab{background:#1e1e24;color:#aaa;padding:10px 16px;} QTabBar::tab:selected{color:#fff;border-bottom:3px solid %1;} QCheckBox{spacing:7px;} QToolTip{background:#202024;color:white;border:1px solid #555;}
  )")
-                    .arg(c));
+                    .arg(c);
+  if (moldura) folha += moldura->folha();
+  if (gurim) {
+    // Mesmos papéis de cor, tons do Gurim (marinho no lugar do grafite)
+    static const QList<QPair<QString, QString>> tons{
+        {"#0a0a0e", "#08112a"}, {"#121214", "#0b1633"}, {"#14141b", "#0c1735"}, {"#1b1b20", "#13224a"},
+        {"#141418", "#0e1a3c"}, {"#29292d", "#22336a"}, {"#1e1e24", "#13214a"}, {"#38383e", "#2c3f78"},
+        {"#202024", "#14244e"}, {"#111115", "#0a1430"}, {"#343440", "#2a3c70"}, {"#1c1c22", "#122046"},
+        {"#16161b", "#0e1a3c"}, {"#303036", "#26386e"}, {"#303039", "#26386e"}, {"#242426", "#1c2c5a"},
+        {"#464657", "#3a4f8a"}};
+    for (const auto &[de, para] : tons) folha.replace(de, para);
+  }
+  setStyleSheet(folha);
+  for (auto *card : findChildren<NeonCard *>()) card->update();
   QPalette p = palette();
   p.setColor(QPalette::Highlight, QColor(c));
   setPalette(p);
@@ -736,12 +807,12 @@ void MainWindow::updateSnapshot(QJsonObject o) {
   for (auto it = values.begin(); it != values.end(); ++it)
     it.value()->setText(displayMetric(o, it.key()));
   for (auto it = metricCards.begin(); it != metricCards.end(); ++it)
-    it.value()->setReading(o, it.key(), QColor(gpus.value(selected).accent()));
+    it.value()->setReading(o, it.key(), QColor(themeAccent()));
   refreshSpecs();
   if (fpsInfo) {
     const QString source = o["fpsSource"].toString();
     fpsInfo->setText(!source.isEmpty() ? "FPS: " + source + (o.contains("fps") ? QString(" · %1 FPS").arg(o["fps"].toDouble(), 0, 'f', 0) : QString())
-                     : !o["fpsListening"].toBool() ? "FPS: receptor indisponível (outra cópia do GPU-PRO aberta?)"
+                     : !o["fpsListening"].toBool() ? "FPS: receptor indisponível (outra cópia do " APP_NAME " aberta?)"
                      : o["fpsLayer"].toBool()       ? "FPS: aguardando um jogo Vulkan/Proton apresentar quadros"
                                                     : "FPS: ative o FPS automático ou use gpu-pro-fps %command%");
   }
@@ -1097,13 +1168,13 @@ QWidget *MainWindow::monitor() {
   fpsBar->addWidget(fpsInfo, 1);
   fpsLayerButton = button("Ativar FPS automático", fpsBar);
   l->addLayout(fpsBar);
-  l->addWidget(label("Contador próprio do GPU-PRO: conta cada quadro apresentado em Vulkan, inclusive DirectX 9–12 pelo Proton (DXVK/VKD3D), "
+  l->addWidget(label("Contador próprio do " APP_NAME ": conta cada quadro apresentado em Vulkan, inclusive DirectX 9–12 pelo Proton (DXVK/VKD3D), "
                      "sem MangoHud e sem alterar o jogo. A camada é ativada por padrão na primeira abertura; jogos já abertos passam a contar ao reiniciar. "
                      "OpenGL nativo: no Steam use as opções de inicialização  gpu-pro-fps %command%. Sem PID escolhido, o jogo é detectado sozinho."));
   connect(fpsLayerButton, &QPushButton::clicked, this, [this] {
     QString error;
     if (!FpsLayer::systemManifest().isEmpty()) {
-      notify("FPS automático", "A camada do GPU-PRO já foi instalada pelo pacote do sistema.");
+      notify("FPS automático", "A camada do " APP_NAME " já foi instalada pelo pacote do sistema.");
     } else if (QFileInfo::exists(FpsLayer::userManifest())) {
       if (FpsLayer::removeForUser(error)) notify("FPS automático desativado", "Camada removida de " + FpsLayer::userManifest());
       else notify("Falha ao desativar o FPS automático", error);
@@ -1229,7 +1300,7 @@ QWidget *MainWindow::monitor() {
     auto path=QFileDialog::getOpenFileName(this,"Log de frametime do jogo",QDir::homePath(),"CSV (*.csv)");
     if(!path.isEmpty())hudLogFile->setText(path);
   });
-  form->addWidget(label("Mudanças são aplicadas em tempo real. Os campos FPS selecionados aparecem no painel e no HUD. FPS/frametime: contador do GPU-PRO ou, se escolhido, um CSV em gravação. Média, máximo e 1% low usam até 240 amostras; low exige 100. Logs por intervalo não equivalem a dados por quadro. Sem fonte ativa, N/D."),9,0,1,4);
+  form->addWidget(label("Mudanças são aplicadas em tempo real. Os campos FPS selecionados aparecem no painel e no HUD. FPS/frametime: contador do " APP_NAME " ou, se escolhido, um CSV em gravação. Média, máximo e 1% low usam até 240 amostras; low exige 100. Logs por intervalo não equivalem a dados por quadro. Sem fonte ativa, N/D."),9,0,1,4);
   auto *apply = new QPushButton("Aplicar formato e posição");
   form->addWidget(apply, 10, 0, 1, 4);
   l->addWidget(config);
@@ -1661,9 +1732,9 @@ void MainWindow::updateBranding(QColor accent) {
 }
 void MainWindow::setupTray() {
   tray = new QSystemTrayIcon(Branding::trayIcon(QColor("#76b900")), this);
-  tray->setToolTip("GPU-PRO · Monitoramento MultiGPU");
+  tray->setToolTip(APP_NAME " · Monitoramento MultiGPU");
   auto *menu = new QMenu(this);
-  auto *open = menu->addAction("Mostrar GPU-PRO");
+  auto *open = menu->addAction("Mostrar " APP_NAME);
   connect(open, &QAction::triggered, this, &MainWindow::showFromTray);
   auto *hideAction = menu->addAction("Ocultar na bandeja");
   connect(hideAction, &QAction::triggered, this, [this] { if (QSystemTrayIcon::isSystemTrayAvailable()) hide(); });
@@ -1681,7 +1752,7 @@ void MainWindow::setupTray() {
   });
   connect(menu,&QMenu::aboutToShow,&trayAnimationTimer,&QTimer::stop);
   connect(menu,&QMenu::aboutToHide,this,[this]{if(trayMotion->isChecked() && tray->isVisible())trayAnimationTimer.start();});
-  menu->addSeparator(); auto *quit = menu->addAction("Sair do GPU-PRO");
+  menu->addSeparator(); auto *quit = menu->addAction("Sair do " APP_NAME);
   quit->setObjectName("quitFromTray");
   connect(quit, &QAction::triggered, this, [this] {
     explicitQuit = true;

@@ -63,7 +63,7 @@ void MainWindow::refreshThreeDFeatures() {
     auto *v = new QLabel(value);
     v->setWordWrap(true);
     card->body()->addWidget(v);
-    card->setReading(ok ? QJsonObject{{"static", 0}} : QJsonObject{}, "static", QColor(g.accent()));
+    card->setReading(ok ? QJsonObject{{"static", 0}} : QJsonObject{}, "static", QColor(themeAccent()));
     featureGrid->addWidget(card, i / 3, i % 3);
     ++i;
   }

@@ -240,3 +240,50 @@ QJsonObject restoreGpuSession(QString storage) {
                           {"message", "Preferência anterior restaurada; exige nova sessão."}}
             : failure("Falha ao restaurar preferência");
 }
+// Sincronização explícita da captura de tela do KWin (KWIN_SCREENCAST_SYNCOBJ, KWin do Gurim OS
+// 4:6.6.7-0ubuntu0.1gurim3 em diante). Na NVIDIA ela pode entregar quadros pela metade ao OBS (só o
+// fundo, sem as janelas); "automático" deixa o KWin decidir (desligada na NVIDIA).
+static const QByteArray captureSyncHeader = "# GPU-PRO managed capture sync";
+QString captureSyncTarget(QString home) {
+  return (home.isEmpty() ? settingsHome() : home) + "/plasma-workspace/env/gpu-pro-captura.sh";
+}
+QString captureSyncMode(QString home) {
+  QFile f(captureSyncTarget(home));
+  if (!f.open(QIODevice::ReadOnly))
+    return "auto";
+  const QByteArray text = f.readAll();
+  if (!text.startsWith(captureSyncHeader))
+    return "external";
+  if (text.contains("KWIN_SCREENCAST_SYNCOBJ=1"))
+    return "on";
+  if (text.contains("KWIN_SCREENCAST_SYNCOBJ=0"))
+    return "off";
+  return "auto";
+}
+QJsonObject setCaptureSync(QString mode, QString home) {
+  const QString target = captureSyncTarget(home);
+  if (QFileInfo(target).isSymLink())
+    return failure("Destino da preferência de captura inválido");
+  if (captureSyncMode(home) == "external")
+    return failure("O arquivo " + target + " não pertence ao GPU-PRO; preservado");
+  const QString later = " Vale a partir da próxima sessão (sair e entrar).";
+  if (mode == "auto") {
+    if (QFileInfo::exists(target) && !QFile::remove(target))
+      return failure("Falha ao remover a preferência de captura");
+    return {{"valid", true},
+            {"message", "Sincronização da captura: automática (o KWin decide; desligada na "
+                        "NVIDIA)." + later}};
+  }
+  if (mode != "on" && mode != "off")
+    return failure("Opção de sincronização desconhecida");
+  const QByteArray content = captureSyncHeader +
+                             "\n# Sincronização explícita da captura de tela do KWin (OBS, chamadas)."
+                             "\nexport KWIN_SCREENCAST_SYNCOBJ=" + (mode == "on" ? "1" : "0") + "\n";
+  if (!atomic(target, content))
+    return failure("Falha ao gravar a preferência de captura");
+  QFile::setPermissions(target,
+                        QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+  return {{"valid", true},
+          {"message", QString("Sincronização da captura: ") + (mode == "on" ? "ligada" : "desligada") +
+                          "." + later}};
+}

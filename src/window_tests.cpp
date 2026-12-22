@@ -1,3 +1,4 @@
+#include "app_name.h"
 #include "window.h"
 #include "stability_chart.h"
 #include <cmath>
@@ -568,16 +569,16 @@ QImage MainWindow::renderReport(QString kind, const QJsonObject &r) {
   image.fill(QColor("#101014"));
   QPainter p(&image);
   p.setRenderHint(QPainter::Antialiasing);
-  p.setPen(QColor(gpus.value(selected).accent()));
+  p.setPen(QColor(themeAccent()));
   p.setFont(QFont("Sans", 25, QFont::Bold));
-  p.drawText(45, 65, "GPU-PRO · " + (kind == "suite" ? QString("Teste completo") : kind == "graphics" ? QString("Cenas 3D / jogos") : kind == "compute" ? QString("Memória e computação") : kind == "video" ? QString("Codecs · vídeo e imagem") : kind == "bottleneck" ? QString("Gargalo") : kind));
+  p.drawText(45, 65, APP_NAME " · " + (kind == "suite" ? QString("Teste completo") : kind == "graphics" ? QString("Cenas 3D / jogos") : kind == "compute" ? QString("Memória e computação") : kind == "video" ? QString("Codecs · vídeo e imagem") : kind == "bottleneck" ? QString("Gargalo") : kind));
   p.setPen(Qt::white);
   p.setFont(QFont("Sans", 14));
   p.drawText(45, 110, r["gpu"].toObject()["name"].toString());
   p.drawText(45, 145, r["timestamp"].toString() + " · " + r["method"].toString());
   if (const QStringList summary = resultSummary(kind, r); !summary.isEmpty()) {
     p.setFont(QFont("Sans", 30, QFont::Bold));
-    p.setPen(QColor(gpus.value(selected).accent()));
+    p.setPen(QColor(themeAccent()));
     p.drawText(45, 215, summary.first());
     p.setPen(Qt::white);
     p.setFont(QFont("Sans", 13));
@@ -663,7 +664,7 @@ QImage MainWindow::renderReport(QString kind, const QJsonObject &r) {
                  codecLabel(c["codec"].toString()) + " " + modeLabel(c["mode"].toString()));
       if (c["valid"].toBool()) {
         p.fillRect(QRectF(260, yy, c["fps"].toDouble() / max * 1150, 26),
-                   QColor(gpus.value(selected).accent()));
+                   QColor(themeAccent()));
         p.drawText(1430, yy + 22, QString::number(c["fps"].toDouble(), 'f', 1));
       } else
         p.drawText(270, yy + 22, "Não suportado / não concluído");
@@ -688,7 +689,7 @@ QImage MainWindow::renderReport(QString kind, const QJsonObject &r) {
       else
         line.moveTo(pt);
     }
-    p.setPen(QPen(QColor(gpus.value(selected).accent()), 2));
+    p.setPen(QPen(QColor(themeAccent()), 2));
     p.drawPath(line);
   }
   p.setPen(QColor("#aaaaaa"));
@@ -741,7 +742,7 @@ QWidget *MainWindow::energy() {
                      "e a causa provável (temperatura ≥ 83 °C ou potência ≥ 97 % do limite).", 12));
   connect(clearStability, &QPushButton::clicked, this, [this] { stability->clear(); refreshStability(); log("Histórico de estabilidade limpo."); });
   connect(exportStability, &QPushButton::clicked, this, [this] {
-    auto path = QFileDialog::getSaveFileName(this, "Exportar estabilidade", QDir::homePath() + "/GPU-PRO-estabilidade.csv", "CSV (*.csv)");
+    auto path = QFileDialog::getSaveFileName(this, "Exportar estabilidade", QDir::homePath() + "/" APP_NAME "-estabilidade.csv", "CSV (*.csv)");
     if (path.isEmpty()) return;
     QSaveFile out(path);
     if (out.open(QIODevice::WriteOnly) && out.write(stability->csv().toUtf8()) >= 0 && out.commit()) log("Estabilidade exportada: " + path);
@@ -1099,5 +1100,5 @@ void MainWindow::addMemoryVerdict(QJsonObject &r) {
   r["lines"] = lines;
   r["verdict"] = verdict;
   r["summary"] = titles.join('\n') + '\n' + verdict;
-  r["note"] = QString("Carga sintética do GPU-PRO: referência 1280×720 e alvo %1×%2 com carga fixa de CPU. Não é a perda medida em um jogo específico.").arg(width).arg(height);
+  r["note"] = QString("Carga sintética do " APP_NAME ": referência 1280×720 e alvo %1×%2 com carga fixa de CPU. Não é a perda medida em um jogo específico.").arg(width).arg(height);
 }

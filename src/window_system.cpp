@@ -15,6 +15,27 @@ QWidget *MainWindow::systemControls() {
   layout->addWidget(session);
   auto *undoGpu = new QPushButton("Desfazer preferência da sessão");
   layout->addWidget(undoGpu);
+  auto *syncRow = new QHBoxLayout;
+  auto *syncLabel = new QLabel("Sincronização da captura de tela (OBS, chamadas)");
+  syncLabel->setToolTip("Sincronização explícita entre o KWin e quem grava a tela. Na NVIDIA ela "
+                        "pode entregar quadros pela metade ao OBS (janelas somem na gravação, a "
+                        "tela fica normal). Automático: o KWin do Gurim OS desliga na NVIDIA.");
+  auto *syncChoice = new QComboBox;
+  syncChoice->setObjectName("captureSyncChoice");
+  syncChoice->addItem("Automático (desligada na NVIDIA)", "auto");
+  syncChoice->addItem("Ligada", "on");
+  syncChoice->addItem("Desligada", "off");
+  {
+    const QString mode = captureSyncMode();
+    const int index = syncChoice->findData(mode);
+    if (index >= 0)
+      syncChoice->setCurrentIndex(index);
+  }
+  auto *syncApply = new QPushButton("Aplicar");
+  syncRow->addWidget(syncLabel, 1);
+  syncRow->addWidget(syncChoice);
+  syncRow->addWidget(syncApply);
+  layout->addLayout(syncRow);
   auto *audio = new QPushButton("Alinhar saídas de áudio"),
        *undoAudio = new QPushButton("Restaurar destinos de áudio anteriores");
   layout->addWidget(audio);
@@ -78,6 +99,12 @@ QWidget *MainWindow::systemControls() {
       return;
     auto result = applyGpuSession(plan, configRoot() + "/system-backups");
     state->setText(result[result["valid"].toBool() ? "message" : "error"].toString());
+  });
+  connect(syncApply, &QPushButton::clicked, this, [this, syncChoice, state] {
+    if (offline || testActive || driverBusy)
+      return;
+    auto r = setCaptureSync(syncChoice->currentData().toString());
+    state->setText(r[r["valid"].toBool() ? "message" : "error"].toString());
   });
   connect(undoGpu, &QPushButton::clicked, this, [this, state] {
     if (offline || testActive || driverBusy)

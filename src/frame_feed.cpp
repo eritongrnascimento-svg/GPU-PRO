@@ -1,3 +1,4 @@
+#include "app_name.h"
 #include "frame_feed.h"
 
 #include <sys/socket.h>
@@ -143,19 +144,19 @@ bool installForUser(QString &error) {
   if (!bundled.open(QIODevice::ReadOnly)) return error = bundled.errorString(), false;
   const auto contents = bundled.readAll();
   if (bundled.error() != QFileDevice::NoError || contents.isEmpty())
-    return error = "Falha ao ler a camada Vulkan do GPU-PRO em " + source + ".", false;
+    return error = "Falha ao ler a camada Vulkan do " APP_NAME " em " + source + ".", false;
   QFile installed(library);
   if (!installed.open(QIODevice::ReadOnly) || installed.readAll() != contents) {
     QSaveFile copy(library);
     if (!copy.open(QIODevice::WriteOnly) || copy.write(contents) != contents.size() || !copy.commit())
-      return error = "Falha ao instalar a camada Vulkan do GPU-PRO: " + copy.errorString(), false;
+      return error = "Falha ao instalar a camada Vulkan do " APP_NAME ": " + copy.errorString(), false;
   }
   const QJsonObject layer{{"name", "VK_LAYER_GPUPRO_fps"},
                           {"type", "GLOBAL"},
                           {"library_path", library},
                           {"api_version", "1.3.0"},
                           {"implementation_version", "1"},
-                          {"description", "GPU-PRO: contador de quadros para o FPS do HUD"},
+                          {"description", APP_NAME ": contador de quadros para o FPS do HUD"},
                           {"disable_environment", QJsonObject{{"DISABLE_GPUPRO_FPS", "1"}}}};
   QSaveFile file(userManifest());
   if (!file.open(QIODevice::WriteOnly)) return error = file.errorString(), false;
@@ -169,7 +170,7 @@ bool installForUser(QString &error) {
 void refresh() {
   QString error;
   if (systemManifest().isEmpty() && QSettings().value(preference, true).toBool() && !installForUser(error))
-    qWarning().noquote() << "GPU-PRO: FPS automático:" << error;
+    qWarning().noquote() << APP_NAME ": FPS automático:" << error;
 }
 
 bool removeForUser(QString &error) {

@@ -1,5 +1,12 @@
 # Alterações
 
+## Próxima revisão do Gurim OS
+
+- Luz neon dos cartões sem travar: só a borda é redesenhada, e a animação para com a janela fora de foco.
+- Novo tema "Cor de destaque do sistema", padrão no Gurim OS; acompanha a troca com o app aberto.
+- No Gurim OS, janela em paisagem com a barra e os cantos dos outros apps.
+- O amarelo de leitura média saiu dos cartões; laranja e vermelho continuam indicando leitura alta.
+
 ## 1.0.0 — 22/11/2026
 
 - Compatibilidade com Fedora 45 e RPM nativo x86_64.

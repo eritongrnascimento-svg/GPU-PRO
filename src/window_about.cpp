@@ -1,3 +1,4 @@
+#include "app_name.h"
 // Aba Sobre (igual à versão Windows): projeto, links do repositório, QR do "cafezinho" (PIX
 // estático gerado por tools/pix-qr.py) e um versículo sorteado, também mostrado na barra lateral.
 #include "window.h"
@@ -36,7 +37,7 @@ void MainWindow::showVerse(bool another) {
     if (verses.size() == 1) pick = verses.first();
     verse = pick;
   }
-  const QString accent = "#76b900";
+  const QString accent = themeAccent();
   if (sidebarVerse)
     sidebarVerse->setText(QString("<i style='font-size:11px'>“%1”</i><br><b style='color:%2;font-size:11px'>%3</b>")
                               .arg(verse.second.toHtmlEscaped(), accent, verse.first.toHtmlEscaped()));
@@ -50,7 +51,7 @@ QWidget *MainWindow::aboutPage() {
   auto *l = qobject_cast<QVBoxLayout *>(root->layout());
   auto *project = new QGroupBox("Sobre o projeto");
   auto *pl = new QVBoxLayout(project);
-  pl->addWidget(paragraph("GPU-PRO 1.0.0 · Linux", 18));
+  pl->addWidget(paragraph(APP_NAME " 1.0.0 · Linux", 18));
   pl->addWidget(paragraph("Monitoramento, testes, overlay e ajustes de GPU para Linux e Windows, com núcleo C++ compartilhado. "
                           "Leituras vêm do driver e do sistema: o que não é exposto aparece como N/D, sem estimativas inventadas. "
                           "Projeto independente, sem coleta de dados nem upload automático."));
@@ -77,7 +78,7 @@ QWidget *MainWindow::aboutPage() {
   cl->addWidget(qr, 0, Qt::AlignTop);
   auto *text = new QVBoxLayout;
   text->addWidget(paragraph("Aceita um cafezinho? ☕", 20));
-  text->addWidget(paragraph("Bora tomar um café com o desenvolvedor do GPU-PRO? Só tem um detalhe: quem paga a conta é você 😄"));
+  text->addWidget(paragraph("Bora tomar um café com o desenvolvedor do " APP_NAME "? Só tem um detalhe: quem paga a conta é você 😄"));
   text->addWidget(paragraph("Aponte a câmera do app do seu banco para o QR (PIX). Qualquer valor ajuda a manter o projeto, "
                             "os testes em hardware real e as novas versões.", 12));
   text->addWidget(paragraph("Chave PIX: eritongrnascimento@gmail.com", 12));

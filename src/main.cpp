@@ -1,3 +1,4 @@
+#include "app_name.h"
 #include "window.h"
 #include "branding.h"
 #include "frame_feed.h"
@@ -16,7 +17,7 @@ int main(int argc, char **argv) {
   QApplication::setDesktopSettingsAware(false);
   QApplication app(argc, argv);
   app.setStyle(QStyleFactory::create("Fusion"));
-  app.setDesktopFileName("gpu-pro");
+  app.setDesktopFileName(APP_DESKTOP);
   QPalette fixed;
   fixed.setColor(QPalette::Window,QColor("#101014"));
   fixed.setColor(QPalette::WindowText,QColor("#eeeeee"));
@@ -33,11 +34,11 @@ int main(int argc, char **argv) {
   if(hadTheme)qputenv("QT_QPA_PLATFORMTHEME",originalTheme);else qunsetenv("QT_QPA_PLATFORMTHEME");
   QCoreApplication::setOrganizationName("LinuxGPUControl");
   QCoreApplication::setApplicationName("LinuxGPUControl");
-  QGuiApplication::setDesktopFileName("gpu-pro");
+  QGuiApplication::setDesktopFileName(APP_DESKTOP);
   QCoreApplication::setApplicationVersion("1.0.0");
   QCommandLineParser parser;
   parser.setApplicationDescription(
-      "GPU-PRO — painel MultiGPU Linux");
+      APP_NAME " — painel MultiGPU Linux");
   parser.addOption({"interaction-check", "Verificar HUD ao vivo, estilo fixo e aceite sem acessar GPU"});
   parser.addOption({"ui-check", "Verificar abas e alcance da rolagem sem acessar GPU"});
   parser.addOption({"tray-exit-check", "Verificar saída pela bandeja com janela oculta, sem acessar GPU"});
@@ -107,11 +108,11 @@ int main(int argc, char **argv) {
     auto result=instance->acquire();
     if(result==SingleInstance::ActivatedExisting) {
       if(parser.isSet("clock-check") || parser.isSet("benchmark-check")) {
-        std::fputs("GPU-PRO já está aberto; o teste não foi executado nem encaminhado.\n",stderr);return 10;
+        std::fputs(APP_NAME " já está aberto; o teste não foi executado nem encaminhado.\n",stderr);return 10;
       }
       return 0;
     }
-    if(result==SingleInstance::Failed){QMessageBox::warning(nullptr,"GPU-PRO",instance->error());return 9;}
+    if(result==SingleInstance::Failed){QMessageBox::warning(nullptr,APP_NAME,instance->error());return 9;}
   }
   if (!preview) FpsLayer::refresh();
   MainWindow window(preview);

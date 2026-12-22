@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Gurim-GPU
+GenericName=Monitor e testes da placa de vídeo
+Comment=Monitoramento, overlay e benchmarks MultiGPU (NVIDIA, AMD e Intel)
+Exec=gpu-pro
+Icon=gurim-gpu
+Terminal=false
+Categories=System;Monitor;
+Keywords=GPU;placa de vídeo;NVIDIA;AMD;Intel;FPS;benchmark;overclock;
+StartupNotify=true
+StartupWMClass=gurim-gpu

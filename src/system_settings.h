@@ -8,3 +8,5 @@ QJsonObject restoreAudio(QString storage);
 QJsonObject gpuSessionPlan(const QList<Gpu> &, QString pci, QString configHome = {});
 QJsonObject applyGpuSession(const QJsonObject &, QString storage);
 QJsonObject restoreGpuSession(QString storage);
+QString captureSyncMode(QString configHome = {});
+QJsonObject setCaptureSync(QString mode, QString configHome = {});

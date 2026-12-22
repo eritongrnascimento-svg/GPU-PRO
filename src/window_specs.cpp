@@ -62,7 +62,7 @@ void MainWindow::refreshSpecs(bool queryVulkan) {
     QString metric = key.contains("Hotspot") ? "hotspot" : key.contains("memória", Qt::CaseInsensitive) && key.contains("Temperatura") ? "memoryTemp"
       : key.contains("Temperatura") ? "temp" : key.contains("Clock memória") ? "memClock"
       : key.contains("Clock") ? "clock" : key.startsWith("Ventoinha") ? "fan" : "temp";
-    static_cast<NeonCard *>(valueLabel->parentWidget())->setReading(latest, metric, QColor(g.accent()));
+    static_cast<NeonCard *>(valueLabel->parentWidget())->setReading(latest, metric, QColor(themeAccent()));
   };
   add("Modelo", g.name);
   add("Fabricante", g.vendor);

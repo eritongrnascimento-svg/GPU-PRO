@@ -80,6 +80,12 @@ int main(int argc, char **argv) {
   check(restoreGpuSession(backup)["valid"].toBool()&&!QFileInfo::exists(gpuPlan["target"].toString()),"GPU session undo restores absence of a previous preference");
   write(gpuPlan["target"].toString(),"user-owned unrelated script");
   check(!applyGpuSession(fixturePlan,backup)["valid"].toBool(),"GPU session setup preserves an unrelated existing user file");
+  check(captureSyncMode(preference.path())=="auto","capture sync starts automatic without a managed file");
+  check(setCaptureSync("off",preference.path())["valid"].toBool()&&captureSyncMode(preference.path())=="off"&&readText(preference.path()+"/plasma-workspace/env/gpu-pro-captura.sh").contains("KWIN_SCREENCAST_SYNCOBJ=0"),"capture sync can be turned off for the next session");
+  check(setCaptureSync("on",preference.path())["valid"].toBool()&&captureSyncMode(preference.path())=="on","capture sync can be forced on");
+  check(setCaptureSync("auto",preference.path())["valid"].toBool()&&!QFileInfo::exists(preference.path()+"/plasma-workspace/env/gpu-pro-captura.sh"),"automatic capture sync removes only the managed file");
+  write(preference.path()+"/plasma-workspace/env/gpu-pro-captura.sh","user-owned unrelated script");
+  check(!setCaptureSync("off",preference.path())["valid"].toBool()&&readText(preference.path()+"/plasma-workspace/env/gpu-pro-captura.sh")=="user-owned unrelated script","capture sync preserves an unrelated existing user file");
   qputenv("XDG_CONFIG_HOME",oldConfig);
   qputenv("XDG_CURRENT_DESKTOP",oldDesktop);qputenv("XDG_SESSION_TYPE",oldSession);
   check(displayMetric({}, "temp") == "N/D", "missing sensor must not be zero");
