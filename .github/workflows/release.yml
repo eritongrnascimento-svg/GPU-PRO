@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - name: Validar metadados
         run: |
           python3 - <<'PY'
@@ -47,7 +47,7 @@ jobs:
           version=$(python3 -c 'import json;print(json.load(open("../release.json"))["version"])')
           test "$(dpkg-deb -f "gpu-pro_"$version"_ubuntu24.04_amd64.deb" Architecture)" = amd64
           test "$(find . -maxdepth 1 -type f | wc -l)" -eq 8
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: GPU-PRO-linux-release-packages
           path: dist/*
@@ -59,8 +59,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/download-artifact@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
         with:
           name: GPU-PRO-linux-release-packages
           path: dist
