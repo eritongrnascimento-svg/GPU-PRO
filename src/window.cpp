@@ -1170,6 +1170,7 @@ QWidget *MainWindow::monitor() {
   l->addLayout(fpsBar);
   l->addWidget(label("Contador próprio do " APP_NAME ": conta cada quadro apresentado em Vulkan, inclusive DirectX 9–12 pelo Proton (DXVK/VKD3D), "
                      "sem MangoHud e sem alterar o jogo. A camada é ativada por padrão na primeira abertura; jogos já abertos passam a contar ao reiniciar. "
+                     "Steam, Lutris, Heroic e Bottles em Flatpak também contam: se instalou um deles agora, abra o " APP_NAME " de novo e reinicie o lançador. "
                      "OpenGL nativo: no Steam use as opções de inicialização  gpu-pro-fps %command%. Sem PID escolhido, o jogo é detectado sozinho."));
   connect(fpsLayerButton, &QPushButton::clicked, this, [this] {
     QString error;

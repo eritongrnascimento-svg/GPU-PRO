@@ -4,6 +4,7 @@
 #include "system_settings.h"
 #include <i915_drm.h>
 #include "cpu_telemetry.h"
+#include "frame_feed.h"
 #include "frame_log.h"
 #include "driver_packages.h"
 #include "repository.h"
@@ -35,6 +36,22 @@ int main(int argc, char **argv) {
   check(!cpu.sample(proc,sys).contains("cpuTemp"),"missing CPU temperature stays unavailable");
   QString csv=cpuFixture.filePath("frames.csv");
   write(csv,"OS,CPU,GPU\nLinux,CPU,GPU\nfps,frametime,cpu_load\n60,16.67,20\n30,33.");
+  {
+    QTemporaryDir home;
+    const QString root = home.path() + "/flatpak", steam = home.path() + "/.var/app/com.valvesoftware.Steam/.local/share";
+    check(FpsLayer::flatpakDataDirs(home.path(), {root}).isEmpty(), "FPS layer skips launchers that are not installed");
+    QDir().mkpath(root + "/app/com.valvesoftware.Steam"); QDir().mkpath(root + "/app/net.lutris.Lutris"); QDir().mkpath(root + "/app/org.mozilla.firefox");
+    check(FpsLayer::flatpakDataDirs(home.path(), {"/nao-existe", root, root}) == QStringList({steam, home.path() + "/.var/app/net.lutris.Lutris/data"}),
+          "FPS layer targets only Flatpak game launchers, once each");
+    QString error;
+    check(FpsLayer::installInto(steam, "camada", error) && error.isEmpty(), "FPS layer installs into a Flatpak never opened before");
+    QFile manifest(steam + "/vulkan/implicit_layer.d/gpu-pro-fps.json");
+    check(manifest.open(QIODevice::ReadOnly), "FPS layer manifest is readable");
+    QFile library(QJsonDocument::fromJson(manifest.readAll())["layer"]["library_path"].toString());
+    check(library.fileName().startsWith(steam) && library.open(QIODevice::ReadOnly) && library.readAll() == "camada", "FPS layer manifest points to the copy inside the sandbox");
+    FpsLayer::removeFrom(steam);
+    check(!QFileInfo::exists(manifest.fileName()) && !QFileInfo::exists(library.fileName()), "FPS layer removal cleans the Flatpak copy");
+  }
   FrameLog frames;
   auto initial=frames.poll(csv);
   check(initial.size()==1 && initial[0].toDouble()==16.67,"CSV header detection and incomplete row handling");

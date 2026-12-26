@@ -35,6 +35,12 @@ QString systemManifest();  // instalada pelo pacote DEB, se existir
 QString userManifest();
 bool active();
 QString libraryNextToApp();
+// Pastas de dados dos lançadores de jogos em Flatpak instalados. O sandbox não enxerga
+// ~/.local/share/vulkan, então cada um precisa da própria cópia da camada.
+QStringList flatpakDataDirs(const QString &home, const QStringList &installations);
+QStringList flatpakDataDirs();
+bool installInto(const QString &dataDir, const QByteArray &library, QString &error);
+void removeFrom(const QString &dataDir);
 bool installForUser(QString &error);
 bool removeForUser(QString &error);
 void refresh();

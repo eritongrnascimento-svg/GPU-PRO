@@ -2,6 +2,8 @@
 
 ## Próxima revisão do Gurim OS
 
+- FPS no HUD com Steam, Lutris, Heroic e Bottles em Flatpak: a camada é copiada para a pasta de cada um, porque o sandbox não enxerga `~/.local/share/vulkan`.
+- Janelas GTK 4, que desenham em Vulkan nos drivers Mesa (AMD e Intel), não são mais confundidas com o jogo.
 - Luz neon dos cartões sem travar: só a borda é redesenhada, e a animação para com a janela fora de foco.
 - Novo tema "Cor de destaque do sistema", padrão no Gurim OS; acompanha a troca com o app aberto.
 - No Gurim OS, janela em paisagem com a barra e os cantos dos outros apps.

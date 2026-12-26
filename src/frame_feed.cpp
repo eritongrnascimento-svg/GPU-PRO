@@ -132,25 +132,40 @@ QString libraryNextToApp() {
   return {};
 }
 
-bool installForUser(QString &error) {
-  const QString source = libraryNextToApp();
-  if (source.isEmpty()) return error = "libgpupro_fps.so não encontrada junto do aplicativo.", false;
-  // O caminho deve continuar válido após desmontar o AppImage e ser visível pelo Steam Runtime.
-  if (!QDir().mkpath(QFileInfo(userManifest()).absolutePath())) return error = "Não foi possível criar ~/.local/share/vulkan.", false;
-  const QString dir = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/gpu-pro/vulkan";
+QStringList flatpakDataDirs(const QString &home, const QStringList &installations) {
+  // O Steam em Flatpak troca XDG_DATA_HOME para .local/share dentro da própria pasta; os demais usam data.
+  static const QList<QPair<QString, QString>> launchers{{"com.valvesoftware.Steam", ".local/share"},
+                                                        {"net.lutris.Lutris", "data"},
+                                                        {"com.heroicgameslauncher.hgl", "data"},
+                                                        {"com.usebottles.bottles", "data"}};
+  QStringList dirs;
+  for (const auto &[id, data] : launchers)
+    for (const auto &root : installations)
+      if (QFileInfo::exists(root + "/app/" + id)) {
+        dirs << home + "/.var/app/" + id + "/" + data;
+        break;
+      }
+  return dirs;
+}
+
+QStringList flatpakDataDirs() {
+  return flatpakDataDirs(QDir::homePath(), {"/var/lib/flatpak", QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/flatpak"});
+}
+
+bool installInto(const QString &dataDir, const QByteArray &contents, QString &error) {
+  const QString manifestDir = dataDir + "/vulkan/implicit_layer.d", dir = dataDir + "/gpu-pro/vulkan";
   const QString library = dir + "/libgpupro_fps.so";
-  if (!QDir().mkpath(dir)) return error = "Não foi possível criar " + dir + ".", false;
-  QFile bundled(source);
-  if (!bundled.open(QIODevice::ReadOnly)) return error = bundled.errorString(), false;
-  const auto contents = bundled.readAll();
-  if (bundled.error() != QFileDevice::NoError || contents.isEmpty())
-    return error = "Falha ao ler a camada Vulkan do " APP_NAME " em " + source + ".", false;
-  QFile installed(library);
-  if (!installed.open(QIODevice::ReadOnly) || installed.readAll() != contents) {
-    QSaveFile copy(library);
-    if (!copy.open(QIODevice::WriteOnly) || copy.write(contents) != contents.size() || !copy.commit())
-      return error = "Falha ao instalar a camada Vulkan do " APP_NAME ": " + copy.errorString(), false;
-  }
+  for (const auto &path : {manifestDir, dir})
+    if (!QDir().mkpath(path)) return error = "Não foi possível criar " + path + ".", false;
+  // Grava só o que mudou: um jogo aberto pode estar usando a biblioteca.
+  const auto save = [&error](const QString &path, const QByteArray &data) {
+    QFile current(path);
+    if (current.open(QIODevice::ReadOnly) && current.readAll() == data) return true;
+    QSaveFile copy(path);
+    if (copy.open(QIODevice::WriteOnly) && copy.write(data) == data.size() && copy.commit()) return true;
+    error = "Falha ao gravar " + path + ": " + copy.errorString();
+    return false;
+  };
   const QJsonObject layer{{"name", "VK_LAYER_GPUPRO_fps"},
                           {"type", "GLOBAL"},
                           {"library_path", library},
@@ -158,25 +173,61 @@ bool installForUser(QString &error) {
                           {"implementation_version", "1"},
                           {"description", APP_NAME ": contador de quadros para o FPS do HUD"},
                           {"disable_environment", QJsonObject{{"DISABLE_GPUPRO_FPS", "1"}}}};
-  QSaveFile file(userManifest());
-  if (!file.open(QIODevice::WriteOnly)) return error = file.errorString(), false;
-  const auto manifest = QJsonDocument(QJsonObject{{"file_format_version", "1.1.2"}, {"layer", layer}}).toJson();
-  if (file.write(manifest) != manifest.size() || !file.commit()) return error = file.errorString(), false;
+  return save(library, contents) &&
+         save(manifestDir + "/gpu-pro-fps.json", QJsonDocument(QJsonObject{{"file_format_version", "1.1.2"}, {"layer", layer}}).toJson());
+}
+
+void removeFrom(const QString &dataDir) {
+  QFile::remove(dataDir + "/vulkan/implicit_layer.d/gpu-pro-fps.json");
+  QFile::remove(dataDir + "/gpu-pro/vulkan/libgpupro_fps.so");
+}
+
+namespace {
+bool readLibrary(QByteArray &contents, QString &error) {
+  const QString source = libraryNextToApp();
+  if (source.isEmpty()) return error = "libgpupro_fps.so não encontrada junto do aplicativo.", false;
+  QFile bundled(source);
+  if (!bundled.open(QIODevice::ReadOnly)) return error = bundled.errorString(), false;
+  contents = bundled.readAll();
+  if (bundled.error() != QFileDevice::NoError || contents.isEmpty())
+    return error = "Falha ao ler a camada Vulkan do " APP_NAME " em " + source + ".", false;
+  return true;
+}
+void installForFlatpaks(const QByteArray &contents) {
+  for (const auto &dir : flatpakDataDirs()) {
+    QString error;
+    if (!installInto(dir, contents, error)) qWarning().noquote() << APP_NAME ": FPS em Flatpak:" << error;
+  }
+}
+}  // namespace
+
+bool installForUser(QString &error) {
+  // O caminho deve continuar válido após desmontar o AppImage e ser visível pelo Steam Runtime.
+  QByteArray contents;
+  if (!readLibrary(contents, error) || !installInto(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation), contents, error))
+    return false;
+  installForFlatpaks(contents);
   QSettings().setValue(preference, true);
   return true;
 }
 
 // Na primeira abertura, instala a camada. Nas demais, respeita a opção do usuário.
 void refresh() {
+  if (!QSettings().value(preference, true).toBool()) return;
   QString error;
-  if (systemManifest().isEmpty() && QSettings().value(preference, true).toBool() && !installForUser(error))
+  QByteArray contents;
+  if (systemManifest().isEmpty() ? installForUser(error) : readLibrary(contents, error)) {
+    if (!contents.isEmpty()) installForFlatpaks(contents);
+  } else {
     qWarning().noquote() << APP_NAME ": FPS automático:" << error;
+  }
 }
 
 bool removeForUser(QString &error) {
   if (QFileInfo::exists(userManifest()) && !QFile::remove(userManifest())) return error = "Não foi possível remover " + userManifest(), false;
   QSettings().setValue(preference, false);
-  QFile::remove(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/gpu-pro/vulkan/libgpupro_fps.so");
+  removeFrom(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation));
+  for (const auto &dir : flatpakDataDirs()) removeFrom(dir);
   return true;
 }
 }  // namespace FpsLayer
