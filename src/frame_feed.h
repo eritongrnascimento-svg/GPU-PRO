@@ -37,10 +37,17 @@ bool active();
 QString libraryNextToApp();
 // Pastas de dados dos lançadores de jogos em Flatpak instalados. O sandbox não enxerga
 // ~/.local/share/vulkan, então cada um precisa da própria cópia da camada.
-QStringList flatpakDataDirs(const QString &home, const QStringList &installations);
-QStringList flatpakDataDirs();
-bool installInto(const QString &dataDir, const QByteArray &library, QString &error);
-void removeFrom(const QString &dataDir);
+// `trusted` é o que o sandbox não consegue trocar; em `relative` e daí para baixo, links são recusados.
+struct DataDir {
+  QString trusted, relative;
+  QString path() const { return relative.isEmpty() ? trusted : trusted + '/' + relative; }
+  bool operator==(const DataDir &) const = default;
+};
+QList<DataDir> flatpakDataDirs(const QString &home, const QStringList &installations);
+QList<DataDir> flatpakDataDirs();
+bool installInto(const DataDir &base, const QByteArray &library, QString &error);
+void removeFrom(const DataDir &base);
+void removeMisplaced(const QStringList &vulkanDirs);
 bool installForUser(QString &error);
 bool removeForUser(QString &error);
 void refresh();
