@@ -38,6 +38,15 @@ class MainWindow : public QMainWindow {
   QJsonArray telemetryHistory;
   int selected = 0;
   QComboBox *gpuSelect;
+  QLabel *pageTitle = nullptr, *pageHint = nullptr;
+  QGridLayout *sensorGrid = nullptr;
+  QLabel *missingSensors = nullptr;
+  QStringList shownSensors;
+  bool sensorsArranged = false;
+  static const QStringList &mainSensors() { static const QStringList keys{"usage", "temp", "vram", "power"}; return keys; }
+  void arrangeSensors(const QJsonObject &);
+  void paintIcons();
+  void watchAppearance();
   QStackedWidget *pages;
   QList<QPushButton *> navigation;
   // Notificações & Logs: única aba com mensagens; o log guarda todas as linhas com categoria e
@@ -195,6 +204,7 @@ private:
   QWidget *dashboard();
   QWidget *scrollPage(QWidget *content);
   QWidget *updatesPage();
+  QWidget *preferencesPage();
   QWidget *profiles();
   QWidget *feedbackPage();
   QWidget *videoPage();
@@ -287,7 +297,7 @@ public:
   bool exportViewedFeedback(QString path);
   void previewSubtab(int index) {
     if (offline)
-      if (auto *tabs = pages->currentIndex() == 0 ? gpuTabs : benchmarkTabs)
+      if (auto *tabs = qobject_cast<QTabWidget *>(pages->currentWidget()))
         tabs->setCurrentIndex(qBound(0, index, tabs->count() - 1));
   }
 

@@ -73,7 +73,7 @@ QWidget *MainWindow::suitePage() {
   p.start = action("Iniciar teste completo", actions);
   p.cancel = action("Cancelar", actions);
   p.cancel->setEnabled(false);
-  l->insertLayout(1, actions);
+  l->insertLayout(0, actions);
   l->insertWidget(2, text("Todos os testes em sequência, como um benchmark completo: cenas 3D (Vulkan 1920×1080, 30 s), memória e "
                           "computação da GPU, codecs de vídeo e de imagem e processador. Leva cerca de 5 a 8 minutos e gera uma "
                           "pontuação total com a pontuação de cada categoria. Cada teste também pode ser feito sozinho nas outras abas."));

@@ -1,14 +1,14 @@
 #include "neon_card.h"
+#include "visual.h"
 #include <cmath>
 NeonCard::NeonCard(QString title, QWidget *parent) : QFrame(parent) {
-  setAttribute(Qt::WA_OpaquePaintEvent);
   setMinimumHeight(112);
   setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
   content = new QVBoxLayout(this);
   content->setContentsMargins(17, 14, 17, 15);
   heading = new QLabel(title);
   heading->setWordWrap(true);
-  heading->setStyleSheet("color:#aeb4c4;font-size:12px;background:transparent;");
+  heading->setObjectName("neonTitulo");
   content->addWidget(heading);
 }
 void NeonCard::setReading(const QJsonObject &data, QString key, QColor base) {
@@ -22,10 +22,16 @@ void NeonCard::setReading(const QJsonObject &data, QString key, QColor base) {
   else if (key == "memClock") ratio = x / 12000;
   else if (key == "fanRpm") ratio = x / 3500;
   else if (key == "fan" || key == "usage" || key == "cpuUsage" || key == "encoder" || key == "decoder") ratio = x / 100;
-  if (!available) accent = QColor("#596174");
-  else if (ratio > .85) accent = QColor("#ff496c");
-  else if (ratio > .65) accent = QColor("#ffad42");
+  if (!available) accent = visual().fr;
+  else if (ratio > .85) accent = QColor(visual().escuro ? "#ff6b7f" : "#c8102e");
+  else if (ratio > .65) accent = QColor(visual().escuro ? "#ffad42" : "#b35c00");
   else accent = base;
+  if (historico && available) {
+    leituras << x;
+    while (leituras.size() > 90) leituras.removeFirst();
+    teto = data[key + "Total"].isDouble() ? data[key + "Total"].toDouble() : key == "usage" || key == "temp" ? 100 : 0;
+    update();
+  }
   if (tinha == available && antes == accent && !toolTip().isEmpty()) return;
   setToolTip(available ? "Cor indica a faixa da leitura; clocks e RPM altos não representam falha."
                       : "Sensor não exposto pelo driver; nenhuma temperatura é estimada.");
@@ -56,12 +62,12 @@ const Fixo &fixo(QSize tamanho, qreal dpr, bool gurim) {
   Fixo f{tamanho, dpr, gurim, QPixmap(tamanho * dpr), QImage(tamanho * dpr, QImage::Format_ARGB32_Premultiplied)};
   const QRectF box = QRectF(QPointF(), QSizeF(tamanho)).adjusted(3, 3, -3, -3);
   f.fundo.setDevicePixelRatio(dpr);
-  f.fundo.fill(QColor(gurim ? "#08112a" : "#101014"));
+  f.fundo.fill(Qt::transparent);  // o fundo da janela, liso ou de vidro, aparece em volta do cartão
   QPainter p(&f.fundo);
   p.setRenderHint(QPainter::Antialiasing);
-  p.setPen(QPen(QColor(gurim ? "#2c3f78" : "#2b3040"), 1));
-  p.setBrush(QColor(gurim ? "#0f1c40" : "#13161e"));
-  p.drawRoundedRect(box, 11, 11);
+  p.setPen(QPen(visual().l2, 1));
+  p.setBrush(visual().c1);
+  p.drawRoundedRect(box, 10, 10);
   p.end();
   f.mascara.setDevicePixelRatio(dpr);
   f.mascara.fill(Qt::transparent);
@@ -69,10 +75,10 @@ const Fixo &fixo(QSize tamanho, qreal dpr, bool gurim) {
   m.setRenderHint(QPainter::Antialiasing);
   for (int i = 6; i >= 1; --i) {
     m.setOpacity(.07); m.setPen(QPen(Qt::white, i + 3));
-    m.drawRoundedRect(box, 11, 11);
+    m.drawRoundedRect(box, 10, 10);
   }
   m.setOpacity(1); m.setPen(QPen(Qt::white, 1.8));
-  m.drawRoundedRect(box, 11, 11);
+  m.drawRoundedRect(box, 10, 10);
   m.end();
   fixos.append(f);
   return fixos.last();
@@ -82,17 +88,17 @@ QRegion borda(QSize t) {
   return QRegion(QRect(QPoint(), t)) - QRect(kFaixa, kFaixa, t.width() - 2 * kFaixa, t.height() - 2 * kFaixa);
 }
 
-QPixmap luz(const Chave &c, const Fixo &f) {
+QPixmap luz(const Chave &c, const Fixo &f, double angulo) {
   for (auto it = luzes.begin(); it != luzes.end(); ++it)
     if (it->chave == c) {
-      if (it->angulo == anguloAtual) return it->imagem;
+      if (it->angulo == angulo) return it->imagem;
       luzes.erase(it);
       break;
     }
   QImage img(f.mascara.size(), QImage::Format_ARGB32_Premultiplied);
   img.setDevicePixelRatio(c.dpr);
   img.fill(Qt::transparent);
-  QConicalGradient glow(QRectF(QPointF(), QSizeF(c.tamanho)).center(), anguloAtual);
+  QConicalGradient glow(QRectF(QPointF(), QSizeF(c.tamanho)).center(), angulo);
   QColor dark = QColor::fromRgb(c.cor), light = dark;
   dark.setAlpha(22);
   light.setAlpha(c.disponivel ? 230 : 90);
@@ -107,7 +113,7 @@ QPixmap luz(const Chave &c, const Fixo &f) {
   p.drawImage(0, 0, f.mascara);
   p.end();
   if (luzes.size() >= 24) luzes.removeFirst();
-  luzes.append({c, anguloAtual, QPixmap::fromImage(img)});
+  luzes.append({c, angulo, QPixmap::fromImage(img)});
   return luzes.last().imagem;
 }
 } // namespace
@@ -117,6 +123,8 @@ void NeonCard::avancar() {
   if (!relogio.isValid()) relogio.start();
   anguloAtual = std::fmod(relogio.elapsed() * .035, 360.);
   for (auto *card : std::as_const(visiveis)) {
+    // Só os cartões grandes andam; nos pequenos a luz fica parada e custa nada
+    if (card->compacto) continue;
     // Parada fora de foco ou minimizada: não disputa a GPU nem a CPU com o jogo aberto
     if (!card->window()->isActiveWindow() || card->window()->isMinimized() || card->visibleRegion().isEmpty()) continue;
     card->update(borda(card->size()));
@@ -128,16 +136,42 @@ NeonCard::~NeonCard() { visiveis.removeAll(this); }
 
 void NeonCard::paintEvent(QPaintEvent *) {
   QPainter p(this);
-  const bool gurim = qApp->property("gpuProTemaGurim").toBool();
+  const bool gurim = visual().gurim;
   const Fixo f = fixo(size(), devicePixelRatioF(), gurim);
   p.drawPixmap(0, 0, f.fundo);
-  p.drawPixmap(0, 0, luz({size(), devicePixelRatioF(), accent.rgb(), available, gurim}, f));
+  if (historico && leituras.size() > 1) {
+    // As últimas leituras no pé do cartão
+    const QRectF a = QRectF(rect()).adjusted(5, height() - 46, -5, -5);
+    const double alto = teto > 0 ? teto : qMax(1., *std::max_element(leituras.begin(), leituras.end()) * 1.25);
+    QPainterPath linha;
+    for (int i = 0; i < leituras.size(); ++i) {
+      const QPointF pt(a.right() - (leituras.size() - 1 - i) * a.width() / 89., a.bottom() - 2 - qBound(0., leituras[i] / alto, 1.) * (a.height() - 6));
+      i ? linha.lineTo(pt) : linha.moveTo(pt);
+    }
+    QPainterPath area = linha;
+    area.lineTo(a.right(), a.bottom());
+    area.lineTo(linha.elementAt(0).x, a.bottom());
+    area.closeSubpath();
+    QColor c = accent;
+    c.setAlphaF(.16);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.fillPath(area, c);
+    p.setPen(QPen(accent, 1.6));
+    p.drawPath(linha);
+  }
+  p.drawPixmap(0, 0, luz({size(), devicePixelRatioF(), accent.rgb(), available, gurim}, f, compacto ? 40 : anguloAtual));
+}
+void NeonCard::temaMudou() { fixos.clear(); luzes.clear(); }
+void NeonCard::setHistory(bool on) {
+  historico = on;
+  content->setContentsMargins(17, 13, 17, 50);
+  setMinimumHeight(138);
 }
 
 void NeonCard::setCompact(bool compact) {
+  compacto = compact;
   content->setContentsMargins(compact ? 10 : 17, compact ? 8 : 14,
                               compact ? 10 : 17, compact ? 8 : 15);
   content->setSpacing(compact ? 4 : 6);
-  heading->setStyleSheet(QString("color:#aeb4c4;font-size:%1px;background:transparent;").arg(compact ? 11 : 12));
   setMinimumHeight(compact ? 64 : 112);
 }

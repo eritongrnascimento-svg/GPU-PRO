@@ -1,9 +1,10 @@
 #include "app_name.h"
 #include "window.h"
+#include "visual.h"
 #include "update_manager.h"
 #include "driver_packages.h"
 QWidget *MainWindow::updatesPage() {
-  auto *root = page(APP_NAME " · Atualizações e backup");
+  auto *root = page("Aplicativo");
   auto *layout = qobject_cast<QVBoxLayout *>(root->layout());
   const bool debInstall = qEnvironmentVariable("APPIMAGE").isEmpty() && QCoreApplication::applicationDirPath().startsWith("/usr/lib/gpu-pro/");
   bool managed = !qEnvironmentVariable("APPIMAGE").isEmpty() || QCoreApplication::applicationDirPath().startsWith("/usr/lib/gpu-pro/");
@@ -42,8 +43,19 @@ QWidget *MainWindow::updatesPage() {
     details->setText("Versão DEB: use Baixar no GitHub para obter o pacote oficial e instale-o pelo gerenciador de pacotes do sistema. O download interno de DEB está desativado. Seus resultados e configurações permanecem preservados.");
   }
   details->setWordWrap(true); layout->addWidget(details);
-  layout->addWidget(driversControls());
-  layout->addWidget(systemControls());
+#ifdef GPUPRO_GURIM
+  // No Gurim OS quem atualiza os aplicativos é o Gurim Update
+  if (debInstall || offline) {
+    info->setText("Versão " + QCoreApplication::applicationVersion() + ". As versões novas do " APP_NAME " chegam pelo Gurim Update.");
+    for (QWidget *w : std::initializer_list<QWidget *>{state, check, install, backup, restore, releases, previousReleases, restart, details}) w->hide();
+  }
+#endif
+  auto drivers = page("Driver");
+  qobject_cast<QVBoxLayout *>(drivers->layout())->addWidget(driversControls());
+  qobject_cast<QVBoxLayout *>(drivers->layout())->addStretch();
+  auto system = page("GPU preferida e áudio");
+  qobject_cast<QVBoxLayout *>(system->layout())->addWidget(systemControls());
+  qobject_cast<QVBoxLayout *>(system->layout())->addStretch();
   auto *licenses = new QPushButton("Licenças e componentes de terceiros"); layout->addWidget(licenses);
   connect(licenses, &QPushButton::clicked, this, [this] {
     QDialog dialog(this); dialog.setWindowTitle(APP_NAME " · Licenças"); dialog.resize(850, 640);
@@ -66,40 +78,6 @@ QWidget *MainWindow::updatesPage() {
     connect(close, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     dialog.exec();
   });
-  auto *behavior = new QGroupBox("Comportamento do aplicativo");
-  auto *behaviorLayout = new QVBoxLayout(behavior);
-  keepInTray = new QCheckBox("Manter aberto na bandeja ao fechar o painel");
-  keepInTray->setChecked(!offline && QSettings().value("ui/keepInTray",false).toBool());
-  keepInTray->setEnabled(!offline && QSystemTrayIcon::isSystemTrayAvailable());
-  behaviorLayout->addWidget(keepInTray);
-  auto *themeRow=new QHBoxLayout; themeRow->addWidget(new QLabel("Tema da interface"));
-  auto *themeChoice=new QComboBox; themeChoice->addItem("Dinâmico pela GPU (cor do fabricante)","gpu");
-  themeChoice->addItem("Gurim (cobalto e amarelo)","gurim");
-  themeChoice->addItem("Cor de destaque do sistema","sistema");
-#ifdef GPUPRO_GURIM
-  const QString themeDefault="sistema";
-#else
-  const QString themeDefault="gpu";
-#endif
-  themeChoice->setCurrentIndex(qMax(0,themeChoice->findData(QSettings().value("ui/theme",themeDefault).toString())));
-  themeRow->addWidget(themeChoice,1); behaviorLayout->addLayout(themeRow);
-  connect(themeChoice,qOverload<int>(&QComboBox::currentIndexChanged),this,[this,themeChoice]{
-    if(!offline)QSettings().setValue("ui/theme",themeChoice->currentData().toString());
-    applyTheme();
-  });
-  auto *neonMotion=new QCheckBox("Animar luzes neon dos cards (desative para gravações, se necessário)");
-  neonMotion->setChecked(offline || QSettings().value("ui/neonMotion",true).toBool());
-  qApp->setProperty("gpuProNeonMotion",neonMotion->isChecked());
-  behaviorLayout->addWidget(neonMotion);
-  connect(neonMotion,&QCheckBox::toggled,this,[this](bool checked){
-    qApp->setProperty("gpuProNeonMotion",checked);
-    if(!offline)QSettings().setValue("ui/neonMotion",checked);
-    for(auto *card:findChildren<NeonCard *>())card->update();
-  });
-  auto *trayNote = new QLabel(QSystemTrayIcon::isSystemTrayAvailable() ? "Clique no ícone da bandeja para reabrir; use Sair para encerrar." : "O ambiente atual não oferece bandeja do sistema; fechar continuará encerrando o painel.");
-  trayNote->setWordWrap(true); behaviorLayout->addWidget(trayNote);
-  connect(keepInTray,&QCheckBox::toggled,this,[this](bool checked){if(!offline)QSettings().setValue("ui/keepInTray",checked);});
-  layout->addWidget(behavior);
   layout->addWidget(dependenciesControls());
   layout->addStretch();
   auto *manager = new UpdateManager(QFileInfo(QCoreApplication::applicationDirPath()).dir().absolutePath(), configRoot() + "/updates", this);
@@ -171,5 +149,51 @@ QWidget *MainWindow::updatesPage() {
   });
 
   if (offline) for (auto *button : {check, install, backup, restore, releases, previousReleases}) button->setEnabled(false);
+  auto *tabs = new QTabWidget;
+  tabs->addTab(scrollPage(drivers), "Driver");
+  tabs->addTab(scrollPage(system), "GPU preferida e áudio");
+  tabs->addTab(scrollPage(root), "Componentes e versão");
+  return tabs;
+}
+
+QWidget *MainWindow::preferencesPage() {
+  auto *root = page("Preferências");
+  auto *layout = qobject_cast<QVBoxLayout *>(root->layout());
+  auto *behavior = new QGroupBox("Janela e bandeja");
+  auto *behaviorLayout = new QVBoxLayout(behavior);
+  keepInTray = new QCheckBox("Manter aberto na bandeja ao fechar o painel");
+  keepInTray->setChecked(!offline && QSettings().value("ui/keepInTray",false).toBool());
+  keepInTray->setEnabled(!offline && QSystemTrayIcon::isSystemTrayAvailable());
+  behaviorLayout->addWidget(keepInTray);
+  auto *themeRow=new QHBoxLayout; themeRow->addWidget(new QLabel("Cores"));
+  auto *themeChoice=new QComboBox; themeChoice->addItem("Cor da marca da placa de vídeo","gpu");
+  themeChoice->addItem("Gurim (azul e amarelo)","gurim");
+  themeChoice->addItem("As mesmas dos outros aplicativos do Gurim","sistema");
+#ifdef GPUPRO_GURIM
+  const QString themeDefault="sistema";
+#else
+  const QString themeDefault="gpu";
+#endif
+  themeChoice->setCurrentIndex(qMax(0,themeChoice->findData(QSettings().value("ui/theme",themeDefault).toString())));
+  themeRow->addWidget(themeChoice,1); behaviorLayout->addLayout(themeRow);
+  connect(themeChoice,qOverload<int>(&QComboBox::currentIndexChanged),this,[this,themeChoice]{
+    if(!offline)QSettings().setValue("ui/theme",themeChoice->currentData().toString());
+    applyTheme();
+  });
+  auto *neonMotion=new QCheckBox("Animar a luz dos cartões (desligue ao gravar a tela, se precisar)");
+  neonMotion->setChecked(offline || QSettings().value("ui/neonMotion",true).toBool());
+  qApp->setProperty("gpuProNeonMotion",neonMotion->isChecked());
+  behaviorLayout->addWidget(neonMotion);
+  connect(neonMotion,&QCheckBox::toggled,this,[this](bool checked){
+    qApp->setProperty("gpuProNeonMotion",checked);
+    if(!offline)QSettings().setValue("ui/neonMotion",checked);
+    for(auto *card:findChildren<NeonCard *>())card->update();
+  });
+  auto *trayNote = new QLabel(QSystemTrayIcon::isSystemTrayAvailable() ? "Clique no ícone da bandeja para reabrir; use Sair para encerrar." : "O ambiente atual não oferece bandeja do sistema; fechar continuará encerrando o painel.");
+  trayNote->setWordWrap(true); behaviorLayout->addWidget(trayNote);
+  connect(keepInTray,&QCheckBox::toggled,this,[this](bool checked){if(!offline)QSettings().setValue("ui/keepInTray",checked);});
+  layout->addWidget(behavior);
+  layout->addWidget(ajuda("Claro ou escuro, lado dos botões, vidro e cor de destaque são os escolhidos no Gurim Layout e nas configurações do sistema."));
+  layout->addStretch();
   return root;
 }

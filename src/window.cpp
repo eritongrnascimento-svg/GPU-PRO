@@ -1,11 +1,13 @@
 #include "app_name.h"
 #include "moldura.h"
+#include "visual.h"
 #include "window.h"
 #include "frame_feed.h"
 #include "stability_chart.h"
 #include "branding.h"
 #include "driver_packages.h"
 #include <cmath>
+#include <cstdio>
 #include <sys/stat.h>
 #include <unistd.h>
 namespace {
@@ -48,12 +50,14 @@ bool trustedHelper() { return rootHelperTrusted(installedClockHelper()); }
 } // namespace
 void HistoryPlot::paintEvent(QPaintEvent *) {
   QPainter p(this);
-  p.fillRect(rect(), QColor("#111115"));
+  const Visual &v = visual();
   p.setRenderHint(QPainter::Antialiasing);
-  p.setPen(QColor("#25252b"));
+  p.setPen(v.l1);
+  p.setBrush(v.c1);
+  p.drawRoundedRect(QRectF(rect()).adjusted(.5, .5, -.5, -.5), 8, 8);
   for (int i = 1; i < 5; ++i)
     p.drawLine(0, height() * i / 5, width(), height() * i / 5);
-  p.setPen(QColor("#999999"));
+  p.setPen(v.fr);
   p.drawText(12, 22, samples.isEmpty() ? caption + " · aguardando dados" : caption);
   if (samples.size() < 2)
     return;
@@ -77,15 +81,18 @@ QWidget *MainWindow::scrollPage(QWidget *content) {
   content->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
   if (content->layout()) content->layout()->setSizeConstraint(QLayout::SetMinimumSize);
   scroll->setWidget(content);
+  // O fundo é o da janela, pintado uma vez só: aqui não se pinta nada
+  scroll->viewport()->setAutoFillBackground(false);
+  content->setAutoFillBackground(false);
   return scroll;
 }
 QWidget *MainWindow::page(QString title) {
   auto *w = new QWidget;
   w->setObjectName("contentPage");
   auto *l = new QVBoxLayout(w);
-  l->setContentsMargins(24, 18, 24, 20);
-  l->setSpacing(16);
-  l->addWidget(label(title, 21));
+  l->setContentsMargins(24, 16, 24, 20);
+  l->setSpacing(14);
+  w->setAccessibleName(title);  // o nome da página fica no cabeçalho da janela
   return w;
 }
 static QString temaInterface();
@@ -98,7 +105,7 @@ MainWindow::MainWindow(bool preview) : offline(preview), codecSuite(this) {
   resize(1240, 900);
 #endif
   setWindowIcon(Branding::windowIcon(QColor("#76b900")));
-  setMinimumSize(980, 700);
+  setMinimumSize(980, 620);
   setWindowTitle(APP_NAME " · 1.0.0");
   if (!offline)
     overlayConfig = OverlayConfig::fromJson(
@@ -114,30 +121,45 @@ MainWindow::MainWindow(bool preview) : offline(preview), codecSuite(this) {
   sidebar->setObjectName("sidebar");
   sidebar->setFixedWidth(240);
   auto *sb = new QVBoxLayout(sidebar);
-  sb->setContentsMargins(0, 20, 0, 16);
-  // Marca igual à da versão Windows: ícone do aplicativo + nome GPU-PRO.
-  auto *brandRow = new QHBoxLayout;
-  brandRow->setContentsMargins(18, 0, 12, 0);
-  brandRow->setSpacing(10);
-  auto *brandIcon = new QLabel;
-  brandIcon->setPixmap(Branding::windowIcon(QColor("#76b900")).pixmap(26, 26));
-  brandRow->addWidget(brandIcon);
-  auto *brand = label(APP_NAME, 18);
-  brand->setObjectName("brand");
-  brandRow->addWidget(brand, 1);
-  sb->addLayout(brandRow);
-  sb->addSpacing(20);
+  sb->setContentsMargins(0, 6, 0, 12);
+  sb->setSpacing(0);
+  if (!Moldura::usar()) {  // com a barra do Gurim o nome já está no alto da janela
+    auto *brandRow = new QHBoxLayout;
+    brandRow->setContentsMargins(20, 10, 12, 4);
+    brandRow->setSpacing(10);
+    auto *brandIcon = new QLabel;
+    brandIcon->setPixmap(Branding::windowIcon(QColor("#76b900")).pixmap(26, 26));
+    brandRow->addWidget(brandIcon);
+    auto *brand = label(APP_NAME, 18);
+    brand->setObjectName("brand");
+    brandRow->addWidget(brand, 1);
+    sb->addLayout(brandRow);
+  }
   pages = new QStackedWidget;
   auto *right = new QVBoxLayout;
   right->setContentsMargins(0, 0, 0, 0);
   auto *header = new QHBoxLayout;
-  header->setContentsMargins(24, 14, 24, 0);
-  header->addWidget(label("GPU ativa"));
+  header->setContentsMargins(24, 14, 24, 10);
+  header->setSpacing(8);
+  auto *titles = new QVBoxLayout;
+  titles->setSpacing(1);
+  pageTitle = new QLabel;
+  pageTitle->setObjectName("titulo");
+  pageHint = new QLabel;
+  pageHint->setObjectName("ajuda");
+  titles->addWidget(pageTitle);
+  titles->addWidget(pageHint);
+  header->addLayout(titles, 1);
   gpuSelect = new QComboBox;
-  gpuSelect->setMinimumWidth(340);
-  header->addWidget(gpuSelect, 1);
-  auto *inventoryRefresh = button("↻", header);
-  inventoryRefresh->setToolTip("Atualizar inventário de GPUs");
+  gpuSelect->setMinimumWidth(300);
+  gpuSelect->setMaximumWidth(380);
+  gpuSelect->setToolTip("Placa de vídeo mostrada e ajustada no painel");
+  header->addWidget(gpuSelect);
+  auto *inventoryRefresh = button("", header);
+  inventoryRefresh->setObjectName("icone");
+  inventoryRefresh->setProperty("icone", "atualizar");
+  inventoryRefresh->setToolTip("Procurar as placas de vídeo de novo");
+  inventoryRefresh->setAccessibleName("Procurar as placas de vídeo de novo");
   inventoryRefresh->setEnabled(!offline);
   connect(inventoryRefresh, &QPushButton::clicked, this, [this] {
     if (testActive || codecSuite.busy() || clockProcess.state() != QProcess::NotRunning) {
@@ -146,43 +168,47 @@ MainWindow::MainWindow(bool preview) : offline(preview), codecSuite(this) {
     }
     emit refreshInventory();
   });
-  auto *notif = button("Notificações", header);
+  auto *notif = button("", header);
+  notif->setObjectName("icone");
+  notif->setProperty("icone", "sino");
+  notif->setToolTip("Avisos e registros");
+  notif->setAccessibleName("Avisos e registros");
   connect(notif, &QPushButton::clicked, this, [this] { pages->setCurrentIndex(7); });
   right->addLayout(header);
   right->addWidget(pages, 1);
   status = label(offline ? "PRÉVIA · dados fictícios · nenhum acesso à GPU"
                          : "Aguardando inventário de dispositivos");
-  status->setContentsMargins(24, 0, 24, 12);
+  status->setObjectName("rodape");
+  status->setContentsMargins(24, 6, 24, 10);
   right->addWidget(status);
   notifications = new QListWidget;
   logs = new QPlainTextEdit;
   logs->setReadOnly(true);
   logs->document()->setMaximumBlockCount(2000);
   gpuTabs = new QTabWidget;
-  gpuTabs->addTab(scrollPage(dashboard()), "Monitor de recursos");
+  gpuTabs->addTab(scrollPage(dashboard()), "Agora");
   auto *specScroll = qobject_cast<QScrollArea *>(scrollPage(specs()));
   specViewport = specScroll->viewport();
   specViewport->installEventFilter(this);
-  gpuTabs->addTab(specScroll, "Especificações");
+  gpuTabs->addTab(specScroll, "Ficha técnica");
   pages->addWidget(gpuTabs);
-  pages->addWidget(scrollPage(profiles()));
-  pages->addWidget(scrollPage(monitor()));
+  pages->addWidget(profiles());
+  pages->addWidget(monitor());
   pages->addWidget(scrollPage(displays()));
   pages->addWidget(scrollPage(energy()));
   pages->addWidget(benchmarks());
   pages->addWidget(scrollPage(feedbackPage()));
-  // Notificações & Logs (página 7): duas abas, como no Windows. A página 8 fica vazia apenas para
-  // preservar os índices das demais páginas.
-  auto *np = page("Notificações & Logs");
+  // Notificações & Logs (página 7): duas abas, como no Windows.
+  auto *np = page("Avisos e registros");
   auto *nl = qobject_cast<QVBoxLayout *>(np->layout());
   centralTabs = new QTabWidget;
   auto *noticeTab = new QWidget;
   auto *noticeLayout = new QVBoxLayout(noticeTab);
-  auto *clear = button("Limpar notificações", noticeLayout);
-  noticeLayout->addWidget(new QLabel("Falhas e avisos que pedem atenção aparecem aqui e também ficam registrados em Logs."));
+  auto *clear = button("Limpar avisos", noticeLayout);
+  noticeLayout->addWidget(ajuda("O que pede atenção aparece aqui e também fica nos registros."));
   noticeLayout->addWidget(notifications, 1);
   connect(clear, &QPushButton::clicked, this, [this] { notifications->clear(); log("Notificações limpas."); });
-  centralTabs->addTab(noticeTab, "Notificações");
+  centralTabs->addTab(noticeTab, "Avisos");
   auto *logTab = new QWidget;
   auto *ll = new QVBoxLayout(logTab);
   auto *logActions = new QHBoxLayout;
@@ -221,7 +247,7 @@ MainWindow::MainWindow(bool preview) : offline(preview), codecSuite(this) {
     if (auto *item = logMatches->currentItem() ? logMatches->currentItem() : logMatches->item(0)) openLogExcerpt(item->data(Qt::UserRole).toString());
   });
   connect(logMatches, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem *item) { openLogExcerpt(item->data(Qt::UserRole).toString()); });
-  ll->addWidget(new QLabel("Todas as operações desta sessão. Cópia diária em " + configRoot() + "/logs."));
+  ll->addWidget(ajuda("Tudo o que o aplicativo fez nesta sessão. Cópia diária em " + configRoot() + "/logs."));
   ll->addWidget(logs, 1);
   connect(logSearch, &QLineEdit::textChanged, this, [this] { refreshLogView(); });
   connect(logCategory, &QComboBox::currentTextChanged, this, [this] { refreshLogView(); });
@@ -240,51 +266,94 @@ MainWindow::MainWindow(bool preview) : offline(preview), codecSuite(this) {
     else
       log("Logs exportados: " + path);
   });
-  centralTabs->addTab(logTab, "Logs de operações");
+  centralTabs->addTab(logTab, "Registros");
   nl->addWidget(centralTabs, 1);
   pages->addWidget(scrollPage(np));
-  pages->addWidget(new QWidget);
-  pages->addWidget(scrollPage(updatesPage()));
+  pages->addWidget(scrollPage(preferencesPage()));
+  pages->addWidget(updatesPage());
   pages->addWidget(scrollPage(cpuPage()));
   pages->addWidget(scrollPage(aboutPage()));
-  // Mesma ordem do menu da versão Windows; cada botão guarda o índice da página que abre.
-  // A página 8 (antigo Logs) não tem botão.
-  const QList<QPair<int, QString>> menu = {
-      {0, "GPU · Monitor e especificações"}, {10, "CPU · Monitor e cálculos"},
-      {1, "Configurações 3D & Filtros"},     {2, "GamerMonitor & Overlay"},
-      {3, "Monitores & Telas"},              {4, "Overclock · Manual"},
-      {5, "Benchmark"},                      {6, "Feedback & Diagnóstico"},
-      {7, "Notificações & Logs"},            {9, "Atualizações"},
-      {11, "Sobre"}};
-  for (const auto &[index, name] : menu) {
-    auto *b = button(name, sb);
-    b->setObjectName("nav");
-    b->setProperty("page", index);
-    navigation << b;
-    connect(b, &QPushButton::clicked, this, [this, i = index] {
-      if (i == 4 && !confirmOverclock()) return;
-      pages->setCurrentIndex(i);
-    });
+  // Menu por assunto; cada botão guarda o índice da página que abre (os índices não mudam).
+  struct Entry { int page; QString icon, name, hint; };
+  const QList<QPair<QString, QList<Entry>>> menu = {
+      {"Acompanhar", {{0, "gpu", "Placa de vídeo", "Sensores ao vivo e ficha técnica"},
+                      {10, "cpu", "Processador", "Uso, temperatura e teste dos núcleos"},
+                      {2, "hud", "HUD nos jogos", "FPS e sensores por cima do jogo"}}},
+      {"Ajustar", {{1, "jogo", "Jogos e filtros 3D", "Perfis por jogo, nitidez, FSR, DLSS e limite de FPS"},
+                   {4, "overclock", "Overclock", "Clocks, potência, tensão e ventoinhas"},
+                   {3, "tela", "Telas", "Resolução, taxa de atualização, HDR e brilho"}}},
+      {"Testar", {{5, "teste", "Benchmark", "Cenas 3D, computação, vídeo e gargalo"},
+                  {6, "diagnostico", "Diagnóstico", "Verificação do sistema e relatório para enviar"}}},
+      {"Aplicativo", {{9, "driver", "Drivers", "Versões do driver, GPU preferida e componentes"},
+                      {7, "sino", "Avisos e registros", "O que aconteceu e o que pede atenção"},
+                      {8, "ajustes", "Preferências", "Cores, animação e bandeja"},
+                      {11, "sobre", "Sobre", "Projeto, licenças e apoio"}}}};
+  // Em tela baixa o menu rola em vez de cortar o fim
+  auto *menuHost = new QWidget;
+  menuHost->setObjectName("menuLateral");
+  auto *ml = new QVBoxLayout(menuHost);
+  ml->setContentsMargins(0, 0, 0, 0);
+  ml->setSpacing(0);
+  for (const auto &[section, entries] : menu) {
+    auto *s = new QLabel(section);
+    s->setObjectName("secao");
+    ml->addWidget(s);
+    for (const auto &entry : entries) {
+      auto *b = button(entry.name, ml);
+      b->setObjectName("nav");
+      b->setProperty("page", entry.page);
+      b->setProperty("icone", entry.icon);
+      b->setProperty("titulo", entry.name);
+      b->setProperty("dica", entry.hint);
+      b->setIconSize({18, 18});
+      navigation << b;
+      connect(b, &QPushButton::clicked, this, [this, i = entry.page] {
+        if (i == 4 && !confirmOverclock()) return;
+        pages->setCurrentIndex(i);
+      });
+    }
   }
   // Versículo sorteado no espaço livre da barra lateral, logo abaixo do menu (igual ao Windows).
   sidebarVerse = new QLabel;
   sidebarVerse->setWordWrap(true);
   sidebarVerse->setTextFormat(Qt::RichText);
-  sidebarVerse->setContentsMargins(16, 16, 14, 0);
-  sb->addWidget(sidebarVerse);
+  sidebarVerse->setObjectName("versiculo");
+  sidebarVerse->setContentsMargins(20, 14, 16, 0);
+  ml->addWidget(sidebarVerse);
   showVerse();
-  sb->addStretch();
-  sb->addWidget(label("   Linux · MultiGPU\n   NVIDIA / AMD / Intel\n   v1.0"));
+  ml->addStretch();
+  auto *menuScroll = new QScrollArea;
+  menuScroll->setWidgetResizable(true);
+  menuScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  menuScroll->setWidget(menuHost);
+  menuScroll->viewport()->setAutoFillBackground(false);
+  menuHost->setAutoFillBackground(false);
+  sb->addWidget(menuScroll, 1);
   main->addWidget(sidebar);
   main->addLayout(right, 1);
   if (Moldura::usar()) moldura = new Moldura(this, central, sidebar);
   connect(pages, &QStackedWidget::currentChanged, this, [this](int index) {
     for (auto *b : navigation) {
-      b->setProperty("active", b->property("page").toInt() == index);
+      const bool active = b->property("page").toInt() == index;
+      b->setProperty("active", active);
+      if (active) {
+        pageTitle->setText(b->property("titulo").toString());
+        pageHint->setText(b->property("dica").toString());
+      }
       b->style()->unpolish(b);
       b->style()->polish(b);
     }
+    paintIcons();
   });
+  emit pages->currentChanged(pages->currentIndex());
+  for (int i = 0; i < pages->count(); ++i) {
+    auto *area = qobject_cast<QScrollArea *>(pages->widget(i));
+    QList<QScrollArea *> areas = pages->widget(i)->findChildren<QScrollArea *>();
+    if (area) areas << area;
+    for (auto *a : std::as_const(areas)) if (a->widget()) arrumarBotoes(a->widget()->layout());
+  }
+  for (int i = 0; i < centralTabs->count(); ++i) arrumarBotoes(centralTabs->widget(i)->layout());
+  watchAppearance();
   connect(gpuSelect, qOverload<int>(&QComboBox::currentIndexChanged), this, &MainWindow::chooseGpu);
   connect(&hud, &QProcess::readyReadStandardOutput, this, [this] {
     hudOutput += hud.readAllStandardOutput();
@@ -565,9 +634,9 @@ void MainWindow::openLogExcerpt(const QString &line) {
   auto *view = new QTextEdit;
   view->setReadOnly(true);
   view->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-  QString html = "<div style='color:#8a8a8a'>" + before.join("<br>").toHtmlEscaped().replace("&lt;br&gt;", "<br>") + "</div>";
+  QString html = "<div style='color:" + legivel(QColor("#8a8a8a"), visual().op).name() + "'>" + before.join("<br>").toHtmlEscaped().replace("&lt;br&gt;", "<br>") + "</div>";
   html += "<pre style='border:1px solid " + QColor(themeAccent()).name() + ";padding:8px;white-space:pre-wrap'>" + readable.toHtmlEscaped() + "</pre>";
-  html += "<div style='color:#8a8a8a'>" + after.join("<br>").toHtmlEscaped().replace("&lt;br&gt;", "<br>") + "</div>";
+  html += "<div style='color:" + legivel(QColor("#8a8a8a"), visual().op).name() + "'>" + after.join("<br>").toHtmlEscaped().replace("&lt;br&gt;", "<br>") + "</div>";
   view->setHtml(html);
   layout->addWidget(view, 1);
   auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close);
@@ -609,7 +678,7 @@ void MainWindow::refreshLogView() {
       }
     }
   }
-  if (centralTabs) centralTabs->setTabText(1, QString("Logs de operações (%1)").arg(logLines.size()));
+  if (centralTabs) centralTabs->setTabText(1, QString("Registros (%1)").arg(logLines.size()));
 }
 static void recordLine(QStringList &lines, const QString &text, bool notify) {
   const auto now = QDateTime::currentDateTime();
@@ -639,34 +708,8 @@ void MainWindow::notify(QString title, QString detail) {
                                      detail);
     if (notifications->count() > 200)
       delete notifications->takeItem(200);
-    if (centralTabs) centralTabs->setTabText(0, QString("Notificações (%1)").arg(notifications->count()));
+    if (centralTabs) centralTabs->setTabText(0, QString("Avisos (%1)").arg(notifications->count()));
   }
-}
-static double luminancia(const QColor &c) {
-  auto l = [](double x) { return x <= .04045 ? x / 12.92 : std::pow((x + .055) / 1.055, 2.4); };
-  return .2126 * l(c.redF()) + .7152 * l(c.greenF()) + .0722 * l(c.blueF());
-}
-// Cor de destaque do Plasma, clareada só até ler bem no fundo marinho (como nos outros apps do Gurim).
-static QString destaqueDoSistema() {
-  QFile f(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/kdeglobals");
-  QString grupo, destaque, selecao;
-  if (f.open(QIODevice::ReadOnly | QIODevice::Text))
-    for (const QString &bruta : QString::fromUtf8(f.readAll()).split('\n')) {
-      const QString linha = bruta.trimmed();
-      if (linha.startsWith('[')) grupo = linha;
-      else if (grupo == "[General]" && linha.startsWith("AccentColor=")) destaque = linha.mid(12);
-      else if (grupo == "[Colors:Selection]" && linha.startsWith("BackgroundNormal=")) selecao = linha.mid(17);
-    }
-  for (const QString &texto : {destaque, selecao}) {
-    const auto partes = texto.split(',');
-    QColor cor = partes.size() >= 3 ? QColor(partes[0].toInt(), partes[1].toInt(), partes[2].toInt()) : QColor(texto.left(7));
-    if (texto.isEmpty() || !cor.isValid()) continue;
-    const double fundo = luminancia(QColor("#141e3a"));
-    for (int i = 0; i < 101 && (luminancia(cor) + .05) / (fundo + .05) < 4.5; ++i)
-      cor = QColor::fromHslF(qMax(0.f, cor.hslHueF()), cor.hslSaturationF(), qMin(1.f, cor.lightnessF() + .01f));
-    return cor.name();
-  }
-  return "#F6B800";
 }
 // Tema da interface: "gpu" (cor do fabricante da GPU ativa), "gurim" (cobalto e amarelo) ou "sistema"
 // (cobalto com a cor de destaque escolhida no Plasma).
@@ -677,41 +720,61 @@ static QString temaInterface() {
   return QSettings().value("ui/theme", "gpu").toString();
 #endif
 }
-QString MainWindow::themeAccent() const {
-  if (temaInterface() == "gurim") return "#F6B800";
-  if (temaInterface() == "sistema") return destaqueDoSistema();
-  return selected >= 0 && selected < gpus.size() ? gpus[selected].accent() : "#76b900";
+QString MainWindow::themeAccent() const { return visual().ac.isValid() ? visual().ac.name() : "#76b900"; }
+void MainWindow::paintIcons() {
+  for (auto *b : findChildren<QPushButton *>()) {
+    const QString nome = b->property("icone").toString();
+    if (!nome.isEmpty()) b->setIcon(icone(nome, b->property("active").toBool() ? visual().ac : visual().sv));
+  }
 }
 void MainWindow::applyTheme() {
-  QString vendor = selected >= 0 && selected < gpus.size() ? gpus[selected].vendor : "GPU";
-  if (auto *brand = findChild<QLabel *>("brand"))
-    brand->setText(APP_NAME);
-  Q_UNUSED(vendor);
-
-  QString c = themeAccent();
-  const bool gurim = temaInterface() != "gpu";
-  qApp->setProperty("gpuProTemaGurim", gurim);
-  updateBranding(QColor(c));
-  QString folha = QString(R"(
- QWidget#contentPage{background:#0a0a0e;} QScrollBar:vertical{background:#14141b;width:12px;margin:0;} QScrollBar::handle:vertical{background:#464657;min-height:32px;border-radius:5px;} QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;} QTableCornerButton::section{background:#1c1c22;border:0;} QMainWindow,QStackedWidget{background:#0a0a0e;} QWidget{color:#e0e0e0;font-family:'Noto Sans',sans-serif;font-size:12px;} QFrame#sidebar{background:#121214;border-right:1px solid #242426;} QLabel#brand{color:%1;} QPushButton#nav{background:transparent;color:#aaa;text-align:left;padding:11px 14px;border:0;border-left:3px solid transparent;font-weight:600;} QPushButton#nav:hover{background:#1b1b20;color:white;} QPushButton#nav[active=true]{background:#1b1b20;color:white;border-left:3px solid %1;} QGroupBox{background:#141418;border:1px solid #29292d;border-radius:8px;margin-top:10px;padding:18px 10px 10px;font-weight:700;color:%1;} QGroupBox::title{subcontrol-origin:margin;left:10px;padding:0 5px;} QComboBox,QSpinBox,QDoubleSpinBox,QLineEdit{background:#1e1e24;border:1px solid #38383e;border-radius:4px;padding:7px;color:white;min-height:18px;} QComboBox QAbstractItemView{background:#202024;selection-background-color:%1;} QPushButton{background:%1;color:#090909;font-weight:700;border:0;border-radius:4px;padding:9px 13px;} QPushButton:disabled{background:#29292d;color:#888;} QPushButton:hover{border:1px solid #aaa;} QPlainTextEdit,QListWidget,QTableWidget{background:#111115;border:1px solid #29292d;color:#ddd;selection-background-color:#343440;} QHeaderView::section{background:#1c1c22;color:#ccc;border:0;padding:7px;} QProgressBar{background:#16161b;border:1px solid #303036;border-radius:4px;text-align:center;min-height:20px;} QProgressBar::chunk{background:%1;} QScrollArea{border:0;background:transparent;} QSlider::groove:horizontal{background:#303039;height:10px;border-radius:5px;} QSlider::sub-page:horizontal{background:%1;border-radius:5px;} QSlider::handle:horizontal{background:#eeeeee;border:2px solid %1;width:20px;margin:-6px 0;border-radius:7px;} QTabWidget::pane{border:1px solid #29292d;} QTabBar::tab{background:#1e1e24;color:#aaa;padding:10px 16px;} QTabBar::tab:selected{color:#fff;border-bottom:3px solid %1;} QCheckBox{spacing:7px;} QToolTip{background:#202024;color:white;border:1px solid #555;}
- )")
-                    .arg(c);
+  const QColor vendor(selected >= 0 && selected < gpus.size() ? gpus[selected].accent() : QString("#76b900"));
+  lerVisual(temaInterface(), vendor, moldura != nullptr, Moldura::temDesfoque());
+  const Visual &v = visual();
+  updateBranding(v.ac);
+  QPalette p;
+  p.setColor(QPalette::Window, v.op);
+  p.setColor(QPalette::WindowText, v.tx);
+  p.setColor(QPalette::Base, v.mn);
+  p.setColor(QPalette::AlternateBase, v.op);
+  p.setColor(QPalette::Text, v.tx);
+  p.setColor(QPalette::Button, v.mn);
+  p.setColor(QPalette::ButtonText, v.tx);
+  p.setColor(QPalette::ToolTipBase, v.mn);
+  p.setColor(QPalette::ToolTipText, v.tx);
+  p.setColor(QPalette::PlaceholderText, v.fr);
+  p.setColor(QPalette::Highlight, v.ac);
+  p.setColor(QPalette::HighlightedText, v.sa);
+  for (auto papel : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText}) p.setColor(QPalette::Disabled, papel, v.fr);
+  QApplication::setPalette(p);
+  QString folha = folhaVisual();
   if (moldura) folha += moldura->folha();
-  if (gurim) {
-    // Mesmos papéis de cor, tons do Gurim (marinho no lugar do grafite)
-    static const QList<QPair<QString, QString>> tons{
-        {"#0a0a0e", "#08112a"}, {"#121214", "#0b1633"}, {"#14141b", "#0c1735"}, {"#1b1b20", "#13224a"},
-        {"#141418", "#0e1a3c"}, {"#29292d", "#22336a"}, {"#1e1e24", "#13214a"}, {"#38383e", "#2c3f78"},
-        {"#202024", "#14244e"}, {"#111115", "#0a1430"}, {"#343440", "#2a3c70"}, {"#1c1c22", "#122046"},
-        {"#16161b", "#0e1a3c"}, {"#303036", "#26386e"}, {"#303039", "#26386e"}, {"#242426", "#1c2c5a"},
-        {"#464657", "#3a4f8a"}};
-    for (const auto &[de, para] : tons) folha.replace(de, para);
-  }
   setStyleSheet(folha);
+  if (moldura) moldura->vestir();
+  paintIcons();
+  // As cores das linhas do gráfico viram letra aqui: ajustadas até dar para ler no fundo atual
+  for (auto *check : findChildren<QCheckBox *>())
+    if (const QColor serie(check->property("serie").toString()); serie.isValid())
+      check->setStyleSheet(QString("QCheckBox{color:%1;}").arg(legivel(serie, v.escuro ? v.mn : v.op).name()));
+  NeonCard::temaMudou();
   for (auto *card : findChildren<NeonCard *>()) card->update();
-  QPalette p = palette();
-  p.setColor(QPalette::Highlight, QColor(c));
-  setPalette(p);
+  showVerse();
+  refreshStability();
+}
+// A escolha feita em outro aplicativo do Gurim, no Gurim Layout ou nas cores do sistema vale aqui na hora.
+void MainWindow::watchAppearance() {
+  auto *vigia = new QFileSystemWatcher(this);
+  auto *espera = new QTimer(this);
+  espera->setSingleShot(true);
+  espera->setInterval(200);
+  auto olhar = [vigia] {
+    for (const QString &a : arquivosDoVisual())
+      if (QFileInfo::exists(a) && !vigia->files().contains(a) && !vigia->directories().contains(a)) vigia->addPath(a);
+  };
+  olhar();
+  connect(vigia, &QFileSystemWatcher::fileChanged, espera, qOverload<>(&QTimer::start));
+  connect(vigia, &QFileSystemWatcher::directoryChanged, espera, qOverload<>(&QTimer::start));
+  connect(espera, &QTimer::timeout, this, [this, olhar] { olhar(); applyTheme(); });
 }
 void MainWindow::setInventory(QList<Gpu> list) {
   gpus = list;
@@ -755,26 +818,53 @@ void MainWindow::chooseGpu(int index) {
                         : gpus[index].name + " · " + gpus[index].driver + " · " + gpus[index].pci);
 }
 QWidget *MainWindow::dashboard() {
-  auto *p = page("GPU · Monitor de recursos");
+  auto *p = page("Placa de vídeo");
   auto *l = qobject_cast<QVBoxLayout *>(p->layout());
-  auto *grid = new QGridLayout;
+  auto *main = new QGridLayout;
+  main->setSpacing(10);
+  sensorGrid = new QGridLayout;
+  sensorGrid->setSpacing(10);
   int i = 0;
   for (const auto &m : metricDefinitions()) {
+    const bool big = mainSensors().contains(m.key);
     auto *card = new NeonCard(m.label);
-    grid->addWidget(card, i / 3, i % 3);
     metricCards[m.key] = card;
-    auto *cl = card->body();
-    auto *value = label("N/D", 23);
+    auto *value = label("N/D", big ? 27 : 17);
+    value->setWordWrap(false);
     values[m.key] = value;
-    cl->addWidget(value);
-    card->setMinimumHeight(110);
-    ++i;
+    card->body()->addWidget(value);
+    if (big) {
+      card->setHistory(true);
+      main->addWidget(card, 0, mainSensors().indexOf(m.key));
+    } else {
+      card->setCompact(true);
+      sensorGrid->addWidget(card, i / 4, i % 4);
+      ++i;
+    }
   }
-  l->addLayout(grid);
-  l->addWidget(label("Leituras do driver da GPU selecionada. N/D indica sensor indisponível; "
-                     "uso do sistema não equivale ao uso exclusivo de um jogo."));
+  for (int c = 0; c < 4; ++c) { main->setColumnStretch(c, 1); sensorGrid->setColumnStretch(c, 1); }
+  l->addLayout(main);
+  l->addLayout(sensorGrid);
+  missingSensors = ajuda({});
+  l->addWidget(missingSensors);
   l->addStretch();
   return p;
+}
+// Só os sensores que a placa informa ocupam lugar; os outros são citados numa linha.
+void MainWindow::arrangeSensors(const QJsonObject &o) {
+  QStringList present, missing;
+  for (const auto &m : metricDefinitions())
+    if (!mainSensors().contains(m.key)) {
+      if (o[m.key].isDouble()) present << m.key;
+      else if (!m.key.startsWith("fps")) missing << m.label;
+    }
+  if (sensorsArranged && present == shownSensors) return;
+  sensorsArranged = true;
+  shownSensors = present;
+  for (const auto &m : metricDefinitions())
+    if (!mainSensors().contains(m.key)) { sensorGrid->removeWidget(metricCards[m.key]); metricCards[m.key]->hide(); }
+  for (int i = 0; i < present.size(); ++i) { sensorGrid->addWidget(metricCards[present[i]], i / 4, i % 4); metricCards[present[i]]->show(); }
+  missingSensors->setText(missing.isEmpty() ? QString() : "Sem leitura nesta placa ou neste driver: " + missing.join(", ").toLower().replace("vram", "VRAM").replace("gpu", "GPU").replace("cpu", "CPU").replace("rpm", "RPM") + ".");
 }
 void MainWindow::updateSnapshot(QJsonObject o) {
   if (!gpus.isEmpty() && o["pci"].toString() != gpus.value(selected).pci && !offline)
@@ -808,6 +898,7 @@ void MainWindow::updateSnapshot(QJsonObject o) {
     it.value()->setText(displayMetric(o, it.key()));
   for (auto it = metricCards.begin(); it != metricCards.end(); ++it)
     it.value()->setReading(o, it.key(), QColor(themeAccent()));
+  arrangeSensors(o);
   refreshSpecs();
   if (fpsInfo) {
     const QString source = o["fpsSource"].toString();
@@ -882,7 +973,7 @@ void MainWindow::updateSnapshot(QJsonObject o) {
     status->setText(o["error"].toString());
 }
 QWidget *MainWindow::profiles() {
-  auto *p = page("Recursos 3D & Filtros · perfis por jogo");
+  auto *p = page("Jogos e filtros 3D");
   auto *l = qobject_cast<QVBoxLayout *>(p->layout());
   auto *grid = new QGridLayout;
   auto *identity = group("Jogo / aplicativo", grid, 0, 0, 2);
@@ -933,7 +1024,7 @@ QWidget *MainWindow::profiles() {
   buildThreeDProfileOptions(ul, tl);
   l->addLayout(grid);
   auto *actions = new QHBoxLayout;
-  auto *save = button("Gravar perfil & comando Steam", actions);
+  auto *save = button("Gravar perfil e comando da Steam", actions);
   auto *load = button("Carregar perfil", actions);
   connect(load, &QPushButton::clicked, this, [this] {
     if (offline)
@@ -970,15 +1061,14 @@ QWidget *MainWindow::profiles() {
     log("Perfil carregado: " + path);
   });
   auto *launch = button("Iniciar jogo com perfil", actions);
+  launch->setProperty("pri", true);
   l->addLayout(actions);
   launchText = new QPlainTextEdit;
   launchText->setReadOnly(true);
   launchText->setMaximumHeight(135);
   launchText->setPlaceholderText("O comando de inicialização aparecerá após gravar o perfil.");
   l->addWidget(launchText);
-  l->addWidget(label("Perfis são isolados e aplicados ao iniciar o jogo. A GPU do "
-                     "painel seleciona monitoramento e benchmarks; a escolha da GPU do "
-                     "jogo continua a cargo do driver/launcher."));
+  l->addWidget(ajuda("Cada perfil vale só para o jogo iniciado com ele. A placa usada pelo jogo continua sendo escolhida pelo driver ou pelo lançador."));
   l->addStretch();
   connect(save, &QPushButton::clicked, this, &MainWindow::saveProfile);
   connect(launch, &QPushButton::clicked, this, &MainWindow::launchProfile);
@@ -987,8 +1077,12 @@ QWidget *MainWindow::profiles() {
     load->setEnabled(false);
     launch->setEnabled(false);
   }
-  buildThreeDFeatures(l);
-  return p;
+  auto *support = page("O que a sua placa suporta");
+  buildThreeDFeatures(qobject_cast<QVBoxLayout *>(support->layout()));
+  auto *tabs = new QTabWidget;
+  tabs->addTab(scrollPage(p), "Perfil do jogo");
+  tabs->addTab(scrollPage(support), "O que a sua placa suporta");
+  return tabs;
 }
 void MainWindow::saveProfile() {
   savedProfile.clear();
@@ -1148,18 +1242,24 @@ void MainWindow::refreshFpsLayerButton() {
   fpsLayerButton->setEnabled(!system && (user || !FpsLayer::libraryNextToApp().isEmpty()));
 }
 QWidget *MainWindow::monitor() {
-  auto *p = page("GamerMonitor & Overlay Nativo");
+  auto *p = page("HUD nos jogos");
   auto *l = qobject_cast<QVBoxLayout *>(p->layout());
+  auto *readings = page("Leituras");
+  auto *rl = qobject_cast<QVBoxLayout *>(readings->layout());
+  auto *fields = page("O que mostrar");
+  auto *fieldLayout = qobject_cast<QVBoxLayout *>(fields->layout());
+  auto *game = new QGroupBox("Jogo acompanhado");
+  auto *gl = new QVBoxLayout(game);
   auto *bar = new QHBoxLayout;
   processSelect = new QComboBox;
   processSelect->setMinimumWidth(220);
   bar->addWidget(processSelect, 1);
-  auto *refresh = button("Atualizar processos", bar);
-  auto *track = button("Monitorar PID", bar);
+  auto *refresh = button("Atualizar lista", bar);
+  auto *track = button("Acompanhar", bar);
   auto *stop = button("Parar", bar);
-  l->addLayout(bar);
+  gl->addLayout(bar);
   processInfo = label("Nenhum processo acompanhado");
-  l->addWidget(processInfo);
+  gl->addWidget(processInfo);
   // FPS sem MangoHud: camada Vulkan do GPU-PRO (Vulkan nativo e Proton/DXVK/VKD3D) e, para OpenGL,
   // o lançador gpu-pro-fps. Sem PID escolhido, o jogo é detectado automaticamente.
   auto *fpsBar = new QHBoxLayout;
@@ -1167,11 +1267,10 @@ QWidget *MainWindow::monitor() {
   fpsInfo->setWordWrap(true);
   fpsBar->addWidget(fpsInfo, 1);
   fpsLayerButton = button("Ativar FPS automático", fpsBar);
-  l->addLayout(fpsBar);
-  l->addWidget(label("Contador próprio do " APP_NAME ": conta cada quadro apresentado em Vulkan, inclusive DirectX 9–12 pelo Proton (DXVK/VKD3D), "
-                     "sem MangoHud e sem alterar o jogo. A camada é ativada por padrão na primeira abertura; jogos já abertos passam a contar ao reiniciar. "
-                     "Steam, Lutris, Heroic e Bottles em Flatpak também contam: se instalou um deles agora, abra o " APP_NAME " de novo e reinicie o lançador. "
-                     "OpenGL nativo: no Steam use as opções de inicialização  gpu-pro-fps %command%. Sem PID escolhido, o jogo é detectado sozinho."));
+  gl->addLayout(fpsBar);
+  gl->addWidget(ajuda("O jogo é detectado sozinho; escolha um processo só se quiser fixar. O contador vale para Vulkan e para DirectX 9 a 12 pelo Proton, "
+                     "inclusive em Steam, Lutris, Heroic e Bottles em Flatpak. Jogos já abertos contam depois de reiniciar; se instalou um lançador agora, "
+                     "abra o " APP_NAME " de novo. Jogos OpenGL nativos na Steam: use  gpu-pro-fps %command%  nas opções de inicialização."));
   connect(fpsLayerButton, &QPushButton::clicked, this, [this] {
     QString error;
     if (!FpsLayer::systemManifest().isEmpty()) {
@@ -1193,14 +1292,18 @@ QWidget *MainWindow::monitor() {
       emit trackProcess(processSelect->currentData().toInt());
   });
   connect(stop, &QPushButton::clicked, this, [this] { emit trackProcess(0); });
-  auto *config = new QGroupBox("Overlay GTK · independente do painel");
+  auto *config = new QGroupBox("HUD na tela");
   auto *form = new QGridLayout(config);
-  hudEnabled = new QCheckBox("Exibir HUD");
+  form->setHorizontalSpacing(14);
+  form->setVerticalSpacing(10);
+  form->setColumnStretch(1, 1);
+  form->setColumnStretch(3, 1);
+  hudEnabled = new QCheckBox("Mostrar o HUD");
   hudEnabled->setChecked(false);
-  onlyGame = new QCheckBox("Somente com processo acompanhado ativo");
+  onlyGame = new QCheckBox("Só com o jogo acompanhado aberto");
   onlyGame->setChecked(overlayConfig.onlyGame);
-  form->addWidget(hudEnabled, 0, 0);
-  form->addWidget(onlyGame, 0, 1, 1, 3);
+  form->addWidget(hudEnabled, 0, 0, 1, 2);
+  form->addWidget(onlyGame, 0, 2, 1, 2);
   layoutChoice = new QComboBox;
   layoutChoice->addItem("Lista vertical", "list");
   layoutChoice->addItem("Faixa compacta", "compact");
@@ -1222,12 +1325,6 @@ QWidget *MainWindow::monitor() {
     monitorChoice->addItem(QString("%1 · %2").arg(n++).arg(s->name()));
   monitorChoice->setCurrentIndex(
       qBound(0, overlayConfig.monitor, qMax(0, monitorChoice->count() - 1)));
-  form->addWidget(label("Formato"), 1, 0);
-  form->addWidget(layoutChoice, 1, 1);
-  form->addWidget(label("Posição"), 1, 2);
-  form->addWidget(anchorChoice, 1, 3);
-  form->addWidget(label("Monitor"), 2, 0);
-  form->addWidget(monitorChoice, 2, 1, 1, 3);
   auto spin = [](int lo, int hi, int v) {
     auto *s = new QSpinBox;
     s->setRange(lo, hi);
@@ -1239,23 +1336,36 @@ QWidget *MainWindow::monitor() {
   hudWidth = spin(220, 1600, overlayConfig.width);
   hudFont = spin(9, 40, overlayConfig.font);
   hudOpacity = spin(0, 100, overlayConfig.opacity);
-  form->addWidget(label("Deslocamento X"), 3, 0);
-  form->addWidget(hudX, 3, 1);
-  form->addWidget(label("Deslocamento Y"), 3, 2);
-  form->addWidget(hudY, 3, 3);
-  form->addWidget(label("Largura (px)"), 4, 0);
-  form->addWidget(hudWidth, 4, 1);
-  form->addWidget(label("Fonte (px)"), 4, 2);
-  form->addWidget(hudFont, 4, 3);
-  form->addWidget(label("Fundo (%)"), 5, 0);
-  form->addWidget(hudOpacity, 5, 1);
   // Igual à versão Windows: onde o HUD aparece e cores da fonte, do título e do gráfico.
   hudMode = new QComboBox;
   hudMode->addItem("No jogo · sempre no topo", "game");
   hudMode->addItem("Área de trabalho · atrás das janelas", "desktop");
   hudMode->setCurrentIndex(overlayConfig.mode == "desktop" ? 1 : 0);
-  form->addWidget(label("Onde aparece"), 5, 2);
-  form->addWidget(hudMode, 5, 3);
+  hudOpacity->setSuffix(" %");
+  for (auto *s : {hudX, hudY, hudWidth, hudFont}) s->setSuffix(" px");
+  auto put = [form](int row, int col, const QString &name, QWidget *field) {
+    form->addWidget(new QLabel(name), row, col);
+    form->addWidget(field, row, col + 1);
+  };
+  put(1, 0, "Onde aparece", hudMode);
+  put(1, 2, "Monitor", monitorChoice);
+  put(2, 0, "Formato", layoutChoice);
+  put(2, 2, "Posição", anchorChoice);
+  put(3, 0, "Distância horizontal", hudX);
+  put(3, 2, "Distância vertical", hudY);
+  auto *look = new QGroupBox("Aparência do HUD");
+  form = new QGridLayout(look);
+  form->setHorizontalSpacing(14);
+  form->setVerticalSpacing(10);
+  form->setColumnStretch(1, 1);
+  form->setColumnStretch(3, 1);
+  auto place = [form](int row, int col, const QString &name, QWidget *field) {
+    form->addWidget(new QLabel(name), row, col);
+    form->addWidget(field, row, col + 1);
+  };
+  place(0, 0, "Largura", hudWidth);
+  place(0, 2, "Tamanho da letra", hudFont);
+  place(1, 0, "Fundo", hudOpacity);
   connect(hudMode, qOverload<int>(&QComboBox::currentIndexChanged), this, [this] { saveOverlay(); log(QString("HUD: modo ") + (hudMode->currentIndex() == 1 ? "área de trabalho" : "jogo")); });
   auto *colors = new QHBoxLayout;
   for (auto [title, target, allowAuto] : std::initializer_list<std::tuple<QString, QString *, bool>>{
@@ -1274,48 +1384,67 @@ QWidget *MainWindow::monitor() {
     colors->addWidget(pick);
   }
   colors->addStretch();
-  auto *fieldGrid = new QGridLayout;
-  int i = 0;
-  QList<Metric> hudMetrics = metricDefinitions();
-  hudMetrics += systemMetricDefinitions();
-  for (const auto &m : hudMetrics) {
-    auto *check = new QCheckBox(m.label);
-    check->setChecked(overlayConfig.fields.contains(m.key));
-    hudFields[m.key] = check;
-    fieldGrid->addWidget(check, i / 4, i % 4);
-    ++i;
+  form->addLayout(colors, 1, 2, 1, 2);
+  // Os campos por assunto, na mesma ordem em que aparecem no HUD
+  const QList<QPair<QString, QList<Metric>>> groups = [] {
+    QList<Metric> gpu, fps, system = systemMetricDefinitions();
+    for (const auto &m : metricDefinitions()) (m.key.startsWith("fps") ? fps : m.key.startsWith("cpu") ? system : gpu) << m;
+    return QList<QPair<QString, QList<Metric>>>{{"Jogo", fps}, {"Placa de vídeo", gpu}, {"Processador, memória e disco", system}};
+  }();
+  QGridLayout *gameFields = nullptr;
+  for (const auto &[title, metrics] : groups) {
+    auto *box = new QGroupBox(title);
+    auto *grid = new QGridLayout(box);
+    grid->setVerticalSpacing(10);
+    if (!gameFields) gameFields = grid;
+    for (int c = 0; c < 4; ++c) grid->setColumnStretch(c, 1);
+    int i = 0;
+    for (const auto &m : metrics) {
+      auto *check = new QCheckBox(m.label);
+      check->setChecked(overlayConfig.fields.contains(m.key));
+      hudFields[m.key] = check;
+      grid->addWidget(check, i / 4, i % 4);
+      ++i;
+    }
+    fieldLayout->addWidget(box);
   }
-  auto *choices = new QVBoxLayout;
-  choices->addLayout(colors);
-  choices->addLayout(fieldGrid);
-  form->addLayout(choices, 6, 0, 1, 4);
-  hudFrametime = new QCheckBox("Linha de frametime (ms)");
+  hudFrametime = new QCheckBox("Gráfico do tempo de cada quadro (ms)");
   hudFrametime->setChecked(overlayConfig.frametimeGraph);
   hudLogFile = new QLineEdit(overlayConfig.frametimeLog);
-  hudLogFile->setPlaceholderText("Opcional: CSV ativo com coluna frametime (ms) — tem prioridade sobre o contador");
-  auto *browseLog = new QPushButton("Selecionar CSV");
-  form->addWidget(hudFrametime,7,0,1,4);
-  form->addWidget(hudLogFile,8,0,1,3);
-  form->addWidget(browseLog,8,3);
+  hudLogFile->setPlaceholderText("CSV em gravação com a coluna frametime (ms); tem prioridade sobre o contador");
+  auto *browseLog = new QPushButton("Escolher CSV");
+  gameFields->addWidget(hudFrametime, 1, 0, 1, 4);
+  auto *source = new QGroupBox("Ler o FPS de um arquivo (opcional)");
+  auto *sourceRow = new QHBoxLayout(source);
+  sourceRow->addWidget(hudLogFile, 1);
+  sourceRow->addWidget(browseLog);
+  fieldLayout->addWidget(source);
   connect(browseLog,&QPushButton::clicked,this,[this] {
     auto path=QFileDialog::getOpenFileName(this,"Log de frametime do jogo",QDir::homePath(),"CSV (*.csv)");
     if(!path.isEmpty())hudLogFile->setText(path);
   });
-  form->addWidget(label("Mudanças são aplicadas em tempo real. Os campos FPS selecionados aparecem no painel e no HUD. FPS/frametime: contador do " APP_NAME " ou, se escolhido, um CSV em gravação. Média, máximo e 1% low usam até 240 amostras; low exige 100. Logs por intervalo não equivalem a dados por quadro. Sem fonte ativa, N/D."),9,0,1,4);
-  auto *apply = new QPushButton("Aplicar formato e posição");
-  form->addWidget(apply, 10, 0, 1, 4);
+  fieldLayout->addWidget(ajuda("Média, máximo e 1% mais lentos usam até 240 quadros; o 1% mais lentos precisa de 100. Sem leitura, aparece N/D."));
+  fieldLayout->addStretch();
+  auto *apply = new QPushButton("Aplicar agora");
+  apply->setProperty("pri", true);
   l->addWidget(config);
-  gameFramePlot=new HistoryPlot; gameFramePlot->caption="Frametime do jogo (ms) · últimos 240 quadros";
-  gameFramePlot->setMinimumHeight(150); l->addWidget(gameFramePlot);
-  l->addWidget(label("X/Y são margens para cantos e deslocamentos para o centro. O HUD não "
-                     "captura cliques. Alt+Q alterna sua visibilidade (X11). X11/XWayland é "
-                     "necessário; fullscreen e composição dependem do ambiente."));
+  l->addWidget(look);
+  l->addWidget(game);
+  auto *applyRow = new QHBoxLayout;
+  applyRow->addWidget(apply);
+  applyRow->addWidget(ajuda("As mudanças valem na hora. O HUD não recebe cliques; Alt+Q mostra e esconde (X11)."), 1);
+  l->addLayout(applyRow);
+  l->addStretch();
+  gameFramePlot=new HistoryPlot; gameFramePlot->caption="Tempo de cada quadro do jogo (ms) · últimos 240";
+  gameFramePlot->setMinimumHeight(150); rl->addWidget(gameFramePlot);
   processTable = new QTableWidget(metricDefinitions().size(), 2);
   processTable->setMinimumHeight(440);
-  processTable->setHorizontalHeaderLabels({"Métrica do dispositivo", "Valor"});
+  processTable->setHorizontalHeaderLabels({"Leitura", "Valor"});
   processTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+  processTable->verticalHeader()->hide();
+  processTable->setShowGrid(false);
   processTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
-  l->addWidget(processTable, 1);
+  rl->addWidget(processTable, 1);
   connect(apply, &QPushButton::clicked, this, &MainWindow::saveOverlay);
   connect(hudEnabled, &QCheckBox::toggled, this, [this] { saveOverlay(); });
   hudEditTimer.setSingleShot(true);
@@ -1336,7 +1465,11 @@ QWidget *MainWindow::monitor() {
     track->setEnabled(false);
     refresh->setEnabled(false);
   }
-  return p;
+  auto *tabs = new QTabWidget;
+  tabs->addTab(scrollPage(p), "HUD");
+  tabs->addTab(scrollPage(fields), "O que mostrar");
+  tabs->addTab(scrollPage(readings), "Leituras agora");
+  return tabs;
 }
 void MainWindow::saveOverlay() {
   if (!overlayConfig.enabled && hudEnabled->isChecked())
@@ -1412,9 +1545,9 @@ void MainWindow::refreshProcesses() {
   notify("Lista de processos atualizada");
 }
 QWidget *MainWindow::displays() {
-  auto *p = page("Configurações de Monitores & Telas");
+  auto *p = page("Telas");
   auto *l = qobject_cast<QVBoxLayout *>(p->layout());
-  auto *info = new QGroupBox("Monitores reconhecidos pelo Qt");
+  auto *info = new QGroupBox("Telas ligadas");
   auto *il = new QVBoxLayout(info);
   for (auto *s : QGuiApplication::screens())
     il->addWidget(label(QString("%1 · %2 × %3 · %4 Hz · escala %5")
@@ -1424,12 +1557,12 @@ QWidget *MainWindow::displays() {
                             .arg(s->refreshRate(), 0, 'f', 2)
                             .arg(s->devicePixelRatio(), 0, 'f', 2)));
   l->addWidget(info);
-  auto *controls = new QGroupBox("Resolução && taxa de atualização");
+  auto *controls = new QGroupBox("Resolução e taxa de atualização");
   auto *form = new QFormLayout(controls);
   displayChoice = new QComboBox;
   modeChoice = new QComboBox;
-  auto *refresh = button("Consultar modos do sistema");
-  auto *apply = button("Aplicar modo (reversão em 15 s)");
+  auto *refresh = button("Consultar modos da tela");
+  auto *apply = button("Aplicar (volta em 15 s se não confirmar)");
   displayInfo = label("X11: xrandr. KDE Wayland: kscreen-doctor. Outros compositores: "
                       "use as configurações de tela do ambiente.");
   form->addRow(refresh);
@@ -1439,7 +1572,6 @@ QWidget *MainWindow::displays() {
   form->addRow(displayInfo);
   l->addWidget(controls);
   buildDisplayExtras(l);
-  l->addWidget(label("A lista de monitores pertence à sessão gráfica, não exclusivamente à GPU selecionada."));
   l->addStretch();
   connect(refresh, &QPushButton::clicked, this, &MainWindow::refreshDisplays);
   connect(apply, &QPushButton::clicked, this, &MainWindow::applyDisplay);
@@ -1684,25 +1816,29 @@ void MainWindow::previewScrollBottom() {
   }
 }
 bool MainWindow::checkInterface() {
+  auto failed = [](int step) { std::fprintf(stderr, "checkInterface: etapa %d\n", step); return false; };
   for (auto file : {":/assets/gpu-pro.png", ":/LICENSE", ":/NOTICE", ":/docs/licenses/LGPL-3.0.txt", ":/docs/licenses/GPL-3.0.txt", ":/docs/AVISO-DE-RESPONSABILIDADE.md"})
-    if (!QFileInfo::exists(file)) return false;
-  // 12 páginas (índices preservados) e 11 botões: Notificações e Logs são uma aba só, como no Windows.
-  if (!offline || pages->count() != 12 || navigation.size() != 11 || gpuTabs->count() != 2 || benchmarkTabs->count() != 5 || !centralTabs || centralTabs->count() != 2) return false;
+    if (!QFileInfo::exists(file)) return failed(1);
+  // 12 páginas, com os índices de sempre, e um botão para cada.
+  if (!offline || pages->count() != 12 || navigation.size() != 12 || gpuTabs->count() != 2 || benchmarkTabs->count() != 5 || !centralTabs || centralTabs->count() != 2) return failed(2);
   resize(980, 700); pages->setCurrentIndex(2); QApplication::processEvents();
-  auto *scroll = qobject_cast<QScrollArea *>(pages->currentWidget());
-  if (!scroll || scroll->verticalScrollBar()->maximum() <= 0) return false;
+  auto *hudTabs = qobject_cast<QTabWidget *>(pages->currentWidget());
+  if (!hudTabs || hudTabs->count() != 3) return failed(3);
+  hudTabs->setCurrentIndex(2); QApplication::processEvents();
+  auto *scroll = qobject_cast<QScrollArea *>(hudTabs->currentWidget());
+  if (!scroll || scroll->verticalScrollBar()->maximum() <= 0) return failed(4);
   previewScrollBottom();
   QPoint bottom = processTable->mapTo(scroll->viewport(), QPoint(0, processTable->height() - 1));
-  if (bottom.y() >= scroll->viewport()->height() || bottom.y() < 0) return false;
+  if (bottom.y() >= scroll->viewport()->height() || bottom.y() < 0) return failed(5);
   for (int i = 0; i < pages->count(); ++i) { pages->setCurrentIndex(i); QApplication::processEvents(); }
   for (int i = 0; i < benchmarkTabs->count(); ++i) {
     pages->setCurrentIndex(5); benchmarkTabs->setCurrentIndex(i); QApplication::processEvents();
-    if (!qobject_cast<QScrollArea *>(benchmarkTabs->currentWidget())) return false;
+    if (!qobject_cast<QScrollArea *>(benchmarkTabs->currentWidget())) return failed(6);
   }
   resize(1240,900); pages->setCurrentIndex(0); gpuTabs->setCurrentIndex(1);
   QApplication::processEvents(); adaptSpecs(); QApplication::processEvents();
   auto *specScroll = qobject_cast<QScrollArea *>(gpuTabs->currentWidget());
-  if (!specScroll || specScroll->verticalScrollBar()->maximum()>1) return false;
+  if (!specScroll || specScroll->verticalScrollBar()->maximum()>1) return failed(7);
   return true;
 }
 

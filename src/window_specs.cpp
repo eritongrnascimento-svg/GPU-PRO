@@ -181,6 +181,7 @@ void MainWindow::adaptSpecs() {
   int reserved = margins.top() + margins.bottom(), widgets = 0;
   for (int i = 0; i < layout->count(); ++i) {
     auto *widget = layout->itemAt(i)->widget();
+    if (auto *linha = layout->itemAt(i)->layout()) { ++widgets; reserved += linha->sizeHint().height(); continue; }
     if (!widget || widget->isHidden()) continue;
     ++widgets;
     if (widget != specHost) reserved += widget->hasHeightForWidth() ? widget->heightForWidth(width) : widget->sizeHint().height();
