@@ -26,9 +26,10 @@ void MainWindow::buildThreeDFeatures(QVBoxLayout *l) {
   featureGrid->setSpacing(8);
   bl->addLayout(featureGrid);
   bl->addWidget(new QLabel("FSR, XeSS e DLSS são ativados dentro de cada jogo. No Linux, DLSS em jogos Windows usa Proton com DXVK-NVAPI; "
-                      "ray tracing DX12 usa VKD3D-Proton. As opções abaixo entram no comando de lançamento do perfil."));
+                      "ray tracing DX12 usa VKD3D-Proton. As opções entram no comando do perfil, na outra aba."));
   qobject_cast<QLabel *>(bl->itemAt(1)->widget())->setWordWrap(true);
-  l->insertWidget(1, box);
+  l->insertWidget(0, box);
+  l->addStretch();
   refreshThreeDFeatures();
 }
 

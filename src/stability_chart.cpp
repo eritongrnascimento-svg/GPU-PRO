@@ -1,4 +1,5 @@
 #include "stability_chart.h"
+#include "visual.h"
 #include <QDateTime>
 #include <QPainter>
 #include <QPainterPath>
@@ -156,7 +157,10 @@ void StabilityChart::paintEvent(QPaintEvent *) {
   QPainter p(this);
   p.setRenderHint(QPainter::Antialiasing);
   const QRectF area = QRectF(rect()).adjusted(46, 64, -12, -28);
-  p.fillRect(rect(), QColor(17, 17, 21, 220));
+  // Sempre sobre fundo escuro: as seis cores das linhas precisam dele para se distinguir
+  p.setPen(Qt::NoPen);
+  p.setBrush(QColor(visual().gurim ? "#0a1430" : "#111115"));
+  p.drawRoundedRect(QRectF(rect()), 8, 8);
   p.setPen(QColor(55, 55, 62));
   for (int i = 0; i <= 4; ++i) {
     double y = area.top() + area.height() * i / 4;

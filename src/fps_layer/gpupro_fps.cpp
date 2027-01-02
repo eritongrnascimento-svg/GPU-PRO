@@ -114,11 +114,13 @@ Reporter &Frames() {
 struct InstanceData {
   PFN_vkGetInstanceProcAddr next;
   PFN_vkDestroyInstance destroy;
+  bool toolkit;  // janela comum (GTK 4 desenha em Vulkan nos drivers Mesa), não é jogo
 };
 struct DeviceData {
   PFN_vkGetDeviceProcAddr next;
   PFN_vkQueuePresentKHR present;
   PFN_vkDestroyDevice destroy;
+  bool toolkit;
 };
 std::mutex tables;
 std::unordered_map<void *, InstanceData> instances;
@@ -137,8 +139,10 @@ VKAPI_ATTR VkResult VKAPI_CALL CreateInstance(const VkInstanceCreateInfo *info, 
   if (!create) return VK_ERROR_INITIALIZATION_FAILED;
   VkResult result = create(info, allocator, instance);
   if (result != VK_SUCCESS) return result;
+  const char *engine = info->pApplicationInfo ? info->pApplicationInfo->pEngineName : nullptr;
   std::lock_guard lock(tables);
-  instances[Key(*instance)] = {next, reinterpret_cast<PFN_vkDestroyInstance>(next(*instance, "vkDestroyInstance"))};
+  instances[Key(*instance)] = {next, reinterpret_cast<PFN_vkDestroyInstance>(next(*instance, "vkDestroyInstance")),
+                               engine && !strcmp(engine, "GTK")};
   return result;
 }
 
@@ -167,8 +171,10 @@ VKAPI_ATTR VkResult VKAPI_CALL CreateDevice(VkPhysicalDevice physical, const VkD
   VkResult result = create(physical, info, allocator, device);
   if (result != VK_SUCCESS) return result;
   std::lock_guard lock(tables);
+  auto owner = instances.find(Key(physical));  // mesma tabela de despacho da instância
   devices[Key(*device)] = {nextDevice, reinterpret_cast<PFN_vkQueuePresentKHR>(nextDevice(*device, "vkQueuePresentKHR")),
-                           reinterpret_cast<PFN_vkDestroyDevice>(nextDevice(*device, "vkDestroyDevice"))};
+                           reinterpret_cast<PFN_vkDestroyDevice>(nextDevice(*device, "vkDestroyDevice")),
+                           owner != instances.end() && owner->second.toolkit};
   return result;
 }
 
@@ -186,14 +192,15 @@ VKAPI_ATTR void VKAPI_CALL DestroyDevice(VkDevice device, const VkAllocationCall
 
 VKAPI_ATTR VkResult VKAPI_CALL QueuePresentKHR(VkQueue queue, const VkPresentInfoKHR *info) {
   PFN_vkQueuePresentKHR present = nullptr;
+  bool toolkit = false;
   {
     std::lock_guard lock(tables);
     auto it = devices.find(Key(queue));  // filas compartilham a tabela de despacho do dispositivo
-    if (it != devices.end()) present = it->second.present;
+    if (it != devices.end()) present = it->second.present, toolkit = it->second.toolkit;
   }
   if (!present) return VK_ERROR_DEVICE_LOST;
   VkResult result = present(queue, info);
-  if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) Frames().Frame("Vulkan");
+  if (!toolkit && (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR)) Frames().Frame("Vulkan");
   return result;
 }
 

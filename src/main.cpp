@@ -1,6 +1,7 @@
 #include "app_name.h"
 #include "window.h"
 #include "branding.h"
+#include "visual.h"
 #include "frame_feed.h"
 #include "single_instance.h"
 #include <cstring>
@@ -16,7 +17,7 @@ int main(int argc, char **argv) {
   qunsetenv("QT_QPA_PLATFORMTHEME");
   QApplication::setDesktopSettingsAware(false);
   QApplication app(argc, argv);
-  app.setStyle(QStyleFactory::create("Fusion"));
+  app.setStyle(new EstiloVisual);
   app.setDesktopFileName(APP_DESKTOP);
   QPalette fixed;
   fixed.setColor(QPalette::Window,QColor("#101014"));

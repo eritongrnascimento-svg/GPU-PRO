@@ -1,5 +1,6 @@
 #include "app_name.h"
 #include "window.h"
+#include "visual.h"
 #include "stability_chart.h"
 #include <cmath>
 #include <sys/stat.h>
@@ -47,6 +48,7 @@ MainWindow::TestPanel MainWindow::makeTestPanel(QString title, QString kind) {
   auto *renderRow = new QHBoxLayout;
   renderRow->addWidget(p.plot, 1);
   p.preview = text("A cena 3D será exibida aqui durante o teste");
+  p.preview->setObjectName("cena");
   p.preview->setAlignment(Qt::AlignCenter);
   p.preview->setMinimumSize(640, 360);
   p.preview->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -59,7 +61,7 @@ MainWindow::TestPanel MainWindow::makeTestPanel(QString title, QString kind) {
 
   p.progress = new QProgressBar;
   layout->addWidget(p.progress);
-  auto *card = new QGroupBox("Resultado · " + kind);
+  auto *card = new QGroupBox("Resultado");
   auto *cardLayout = new QVBoxLayout(card);
   p.result = text("Aguardando execução", 17);
   p.result->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -119,9 +121,10 @@ QWidget *MainWindow::benchmarks() {
   controls->addWidget(graphicsResolution);
   controls->addWidget(graphicsDuration);
   p.start = action("Iniciar 3D", controls);
+  p.start->setProperty("pri", true);
   p.cancel = action("Cancelar", controls);
   p.cancel->setEnabled(false);
-  l->insertLayout(1, controls);
+  l->insertLayout(0, controls);
   l->addWidget(text("Três cenas 3D procedurais com aquecimento de 2 segundos, na resolução escolhida (renderização fora da tela). "
                     "Mostra a pontuação 3D e o FPS mínimo, médio e máximo. Compare a mesma API, resolução e método; não equivale "
                     "ao FPS de jogos comerciais. Interrompe em GPU ≥78 °C ou hotspot ≥95 °C."));
@@ -144,9 +147,10 @@ QWidget *MainWindow::benchmarks() {
   auto *cl = qobject_cast<QVBoxLayout *>(compute.root->layout());
   auto *actions = new QHBoxLayout;
   compute.start = action("Medir memória e computação", actions);
+  compute.start->setProperty("pri", true);
   compute.cancel = action("Cancelar", actions);
   compute.cancel->setEnabled(false);
-  cl->insertLayout(1, actions);
+  cl->insertLayout(0, actions);
   cl->addWidget(text(
       "Memória da GPU: leitura, escrita e cópia na VRAM e transferências CPU ↔ GPU pelo PCIe. Computação: FP32, FP64 e "
       "inteiros de 32/64 bits. Cada parte tem a própria pontuação. Valores efetivos destes kernels Vulkan, não pico teórico."));
@@ -176,7 +180,7 @@ QWidget *MainWindow::videoPage() {
   p.start = action("Iniciar teste de codecs", actions);
   p.cancel = action("Cancelar suíte", actions);
   p.cancel->setEnabled(false);
-  l->insertLayout(1, actions);
+  l->insertLayout(0, actions);
   l->addWidget(text("Codificação e decodificação de vídeo por hardware em 720p, 1080p, 1440p e 4K (360 quadros cada, sem "
                     "processador na fase medida) e de imagens JPEG, PNG e WebP pelo processador nas mesmas resoluções. Mostra "
                     "velocidade (FPS e megapixels por segundo) e as pontuações de vídeo e de imagem. Vídeo requer FFmpeg."));
@@ -206,7 +210,7 @@ QWidget *MainWindow::bottleneckPage() {
   p.start = action("Aferir gargalo", controls);
   p.cancel = action("Cancelar", controls);
   p.cancel->setEnabled(false);
-  l->insertLayout(1, controls);
+  l->insertLayout(0, controls);
   l->addWidget(text("Vulkan: mesma cena e 150 mil transformações CPU por quadro, em duas "
                     "resoluções: referência 720p e alvo escolhido. Estima o limite de CPU em relação à capacidade "
                     "da GPU e o limite de GPU em relação à CPU. Modelo: tempo de quadro = máximo(CPU, GPU), "
@@ -704,9 +708,7 @@ QImage MainWindow::renderReport(QString kind, const QJsonObject &r) {
 QWidget *MainWindow::energy() {
   auto *root = page("Overclock · ajustes manuais");
   auto *l = qobject_cast<QVBoxLayout *>(root->layout());
-  l->addWidget(text("Ajustes manuais conforme as capacidades reais da GPU e do driver. "
-                    "Consumo é uma leitura; power limit é o limite de potência. Undervolt reduz a tensão.",
-                    15));
+  l->addWidget(text("Só aparecem liberados os ajustes que a placa e o driver aceitam."));
   helperInfo = text("Consultando capacidades e helper de clocks");
   l->addWidget(helperInfo);
   clockInfo = text("Nenhuma alteração aplicada nesta sessão.");
@@ -719,7 +721,7 @@ QWidget *MainWindow::energy() {
   for (auto &series : stability->series()) {
     auto *check = new QCheckBox(series.label);
     check->setChecked(true);
-    check->setStyleSheet(QString("QCheckBox{color:%1;}").arg(series.color.name()));
+    check->setProperty("serie", series.color.name());  // a cor é aplicada pelo tema
     connect(check, &QCheckBox::toggled, this, [this, key = series.key](bool on) { stability->setSeriesVisible(key, on); });
     toggles->addWidget(check);
   }
@@ -748,7 +750,7 @@ QWidget *MainWindow::energy() {
     if (out.open(QIODevice::WriteOnly) && out.write(stability->csv().toUtf8()) >= 0 && out.commit()) log("Estabilidade exportada: " + path);
     else notify("Falha ao exportar estabilidade", path);
   });
-  auto *card = new QGroupBox("Clocks da GPU selecionada");
+  auto *card = new QGroupBox("Clocks");
   auto *cl = new QHBoxLayout(card);
   auto *coreColumn = new QVBoxLayout, *memColumn = new QVBoxLayout;
   cl->addLayout(coreColumn, 1);
@@ -1030,7 +1032,7 @@ void MainWindow::refreshStability() {
   QString extra;
   if (v.loadSamples >= 10)
     extra = QString(" · %1 amostras sob carga · temperatura máx. %2 °C · potência máx. %3 W").arg(v.loadSamples).arg(v.maxTemp, 0, 'f', 0).arg(v.maxPower, 0, 'f', 0);
-  stabilityVerdict->setText(QString("<b style='color:%1'>%2</b> — %3%4").arg(color, v.state, v.detail.toHtmlEscaped(), extra));
+  stabilityVerdict->setText(QString("<b style='color:%1'>%2</b>: %3%4").arg(legivel(QColor(color), visual().escuro ? visual().mn : visual().op).name(), v.state, v.detail.toHtmlEscaped(), extra));
 }
 
 // Picos de memória na fase alvo do gargalo, a cada leitura de sensores.

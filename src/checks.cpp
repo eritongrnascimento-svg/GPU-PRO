@@ -4,6 +4,7 @@
 #include "system_settings.h"
 #include <i915_drm.h>
 #include "cpu_telemetry.h"
+#include "frame_feed.h"
 #include "frame_log.h"
 #include "driver_packages.h"
 #include "repository.h"
@@ -35,6 +36,54 @@ int main(int argc, char **argv) {
   check(!cpu.sample(proc,sys).contains("cpuTemp"),"missing CPU temperature stays unavailable");
   QString csv=cpuFixture.filePath("frames.csv");
   write(csv,"OS,CPU,GPU\nLinux,CPU,GPU\nfps,frametime,cpu_load\n60,16.67,20\n30,33.");
+  {
+    QTemporaryDir home;
+    const QString root = home.path() + "/flatpak", app = home.path() + "/.var/app/com.valvesoftware.Steam";
+    const FpsLayer::DataDir steam{app, ".local/share"};
+    check(FpsLayer::flatpakDataDirs(home.path(), {root}).isEmpty(), "FPS layer skips launchers that are not installed");
+    QDir().mkpath(root + "/app/com.valvesoftware.Steam"); QDir().mkpath(root + "/app/net.lutris.Lutris"); QDir().mkpath(root + "/app/org.gnome.Maps");
+    check(FpsLayer::flatpakDataDirs(home.path(), {"/nao-existe", root, root}) ==
+              QList<FpsLayer::DataDir>({steam, {home.path() + "/.var/app/net.lutris.Lutris", "data"}}),
+          "FPS layer targets only Flatpak game launchers, once each");
+    QString error;
+    check(FpsLayer::installInto(steam, "camada", error) && error.isEmpty(), "FPS layer installs into a Flatpak never opened");
+    const QString manifestPath = steam.path() + "/vulkan/implicit_layer.d/gpu-pro-fps.json", libraryPath = steam.path() + "/gpu-pro/vulkan/libgpupro_fps.so";
+    const auto read = [](const QString &path) { QFile f(path); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray(); };
+    check(QJsonDocument::fromJson(read(manifestPath))["layer"]["library_path"].toString() == libraryPath && read(libraryPath) == "camada",
+          "FPS layer manifest points to its own copy");
+    check(FpsLayer::installInto(steam, "camada 2", error) && read(libraryPath) == "camada 2", "FPS layer copy is updated");
+    // Um programa dentro do sandbox troca uma pasta por um link para fora: nada é gravado nem apagado lá.
+    const QString outside = home.path() + "/fora";
+    for (const QString &part : {".local", ".local/share", ".local/share/vulkan", ".local/share/vulkan/implicit_layer.d", ".local/share/gpu-pro", ".local/share/gpu-pro/vulkan"}) {
+      QDir(app).removeRecursively(); QDir(outside).removeRecursively();
+      QDir().mkpath(QFileInfo(app + "/" + part).path());
+      const QStringList victims{outside + "/gpu-pro-fps.json", outside + "/libgpupro_fps.so", outside + "/implicit_layer.d/gpu-pro-fps.json",
+                                outside + "/vulkan/implicit_layer.d/gpu-pro-fps.json", outside + "/share/vulkan/implicit_layer.d/gpu-pro-fps.json"};
+      for (const auto &v : victims) write(v, "original");
+      check(QFile::link(outside, app + "/" + part), "link fixture");
+      error.clear();
+      check(!FpsLayer::installInto(steam, "camada", error) && error.contains("link"), "FPS layer refuses a linked directory");
+      FpsLayer::removeFrom(steam);
+      int files = 0;
+      for (QDirIterator it(outside, QDir::Files | QDir::Hidden, QDirIterator::Subdirectories); it.hasNext(); it.next()) ++files;
+      check(files == victims.size(), "FPS layer leaves nothing behind a link");
+      for (const auto &v : victims) check(read(v) == "original", "FPS layer never writes or removes through a link");
+    }
+    QDir(app).removeRecursively();
+    write(outside + "/alvo", "original"); QDir().mkpath(QFileInfo(manifestPath).path());
+    check(QFile::link(outside + "/alvo", manifestPath) && FpsLayer::installInto(steam, "camada", error), "FPS layer replaces a linked file");
+    check(read(outside + "/alvo") == "original" && !QFileInfo(manifestPath).isSymLink(), "FPS layer does not write to the link target");
+    FpsLayer::removeFrom(steam);
+    check(!QFileInfo::exists(manifestPath) && !QFileInfo::exists(libraryPath), "FPS layer removal cleans the Flatpak copy");
+    QFile::rename(app, home.path() + "/outro-disco"); check(QFile::link(home.path() + "/outro-disco", app), "moved Flatpak fixture");
+    check(FpsLayer::installInto(steam, "camada", error) && read(libraryPath) == "camada", "FPS layer follows a Flatpak folder the user moved");
+    const QByteArray ours = read(manifestPath);
+    write(home.path() + "/v/implicit_layer.d/gpu-pro-fps.json", ours);
+    write(home.path() + "/w/implicit_layer.d/gpu-pro-fps.json", QByteArray(ours).replace("/.var/app/", "/.local/"));
+    FpsLayer::removeMisplaced({home.path() + "/v", home.path() + "/w"});
+    check(!QFileInfo::exists(home.path() + "/v/implicit_layer.d/gpu-pro-fps.json") && QFileInfo::exists(home.path() + "/w/implicit_layer.d/gpu-pro-fps.json"),
+          "only a manifest pointing into a sandbox is misplaced");
+  }
   FrameLog frames;
   auto initial=frames.poll(csv);
   check(initial.size()==1 && initial[0].toDouble()==16.67,"CSV header detection and incomplete row handling");

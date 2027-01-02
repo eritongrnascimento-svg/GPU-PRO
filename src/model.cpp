@@ -22,10 +22,10 @@ const QList<Metric> &metricDefinitions() {
                                   {"cpuUsage", "Uso CPU", "%", 1},
                                   {"cpuTemp", "Temperatura CPU", "°C", 1},
                                   {"voltage", "Tensão GPU", "mV", 1},
-                                  {"fps", "FPS atual (CSV)", "FPS", 1},
-                                  {"fpsLow", "1% low (amostras CSV)", "FPS", 1},
-                                  {"fpsAvg", "FPS médio (CSV)", "FPS", 1},
-                                  {"fpsMax", "FPS máximo (CSV)", "FPS", 1}};
+                                  {"fps", "FPS atual", "FPS", 1},
+                                  {"fpsLow", "1% mais lentos", "FPS", 1},
+                                  {"fpsAvg", "FPS médio", "FPS", 1},
+                                  {"fpsMax", "FPS máximo", "FPS", 1}};
   return d;
 }
 const QList<Metric> &systemMetricDefinitions() {

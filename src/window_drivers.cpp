@@ -49,14 +49,14 @@ void MainWindow::startNativeTransaction(QStringList command, std::function<void(
   process->start(terminal, args);
 }
 QWidget *MainWindow::driversControls() {
-  auto *box = new QGroupBox("Drivers completos · repositórios e restauração");
+  auto *box = new QGroupBox("Driver da placa de vídeo");
   auto *layout = new QVBoxLayout(box);
   auto *info = new QLabel(
       "Consulte as versões realmente disponíveis nos repositórios configurados. Open refere-se ao "
       "módulo de kernel NVIDIA; componentes de espaço de usuário mantêm suas licenças.");
   info->setWordWrap(true);
   layout->addWidget(info);
-  auto *refresh = new QPushButton("Consultar drivers completos");
+  auto *refresh = new QPushButton("Procurar versões disponíveis");
   layout->addWidget(refresh);
   auto *available = new QComboBox, *installed = new QComboBox;
   available->setObjectName("completeDriverChoices");
@@ -67,12 +67,13 @@ QWidget *MainWindow::driversControls() {
   }
   installed->setObjectName("installedDriverOnly");
   auto *form = new QFormLayout;
-  form->addRow("Drivers disponíveis · antiga → nova", available);
-  form->addRow("Somente driver instalado", installed);
+  form->addRow("Disponíveis", available);
+  form->addRow("Instalado", installed);
   layout->addLayout(form);
-  auto *preview = new QPushButton("Simular instalação / mostrar alterações"),
+  auto *preview = new QPushButton("Ver o que vai mudar"),
        *install = new QPushButton("Instalar versão selecionada"),
        *rollback = new QPushButton("Restaurar versão anterior do driver");
+  install->setProperty("pri", true);
   layout->addWidget(preview);
   layout->addWidget(install);
   layout->addWidget(rollback);

@@ -1,5 +1,10 @@
 #include "moldura.h"
+#include "visual.h"
+#ifdef GPUPRO_GURIM
+#include <KWindowEffects>
+#endif
 #include <QtWidgets>
+#include <cmath>
 namespace {
 constexpr int kRaio = 14; // o mesmo dos apps GTK (gurim_aparencia.RAIO)
 constexpr int kBorda = 5, kCanto = 14;
@@ -7,7 +12,7 @@ constexpr int kBorda = 5, kCanto = 14;
 class Botao : public QAbstractButton {
 public:
   Botao(QColor cor, int tipo, const QString &nome, QWidget *pai) : QAbstractButton(pai), cor(cor), tipo(tipo) {
-    setFixedSize(20, 20);
+    setFixedSize(24, 24);
     setAccessibleName(nome);
     setToolTip(nome);
     setFocusPolicy(Qt::NoFocus);
@@ -20,7 +25,8 @@ protected:
     p.setRenderHint(QPainter::Antialiasing);
     p.setPen(Qt::NoPen);
     p.setBrush(isDown() ? cor.darker(125) : cor);
-    p.drawEllipse(QRectF(3.5, 3.5, 13, 13));
+    p.translate(2, 2);
+    p.drawEllipse(QRectF(3, 3, 14, 14));
     if (!underMouse()) return;
     p.setPen(QPen(QColor(0, 0, 0, 170), 1.4, Qt::SolidLine, Qt::RoundCap));
     if (tipo == 0) {
@@ -40,6 +46,7 @@ private:
 
 bool Moldura::usar() {
 #ifdef GPUPRO_GURIM
+  if (sessaoGurim()) return true;
   QFile f(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/gurim/apps.json");
   if (f.open(QIODevice::ReadOnly) && QJsonDocument::fromJson(f.readAll()).object()["decoracao"].toString() == "sistema")
     return false;
@@ -58,14 +65,15 @@ Moldura::Moldura(QMainWindow *window, QWidget *body, QWidget *sidebar) : QObject
   barra = new QWidget;
   barra->setObjectName("molduraBarra");
   barra->setAttribute(Qt::WA_StyledBackground);
-  barra->setFixedHeight(40);
+  barra->setFixedHeight(46);
   auto *l = new QHBoxLayout(barra);
   l->setContentsMargins(12, 0, 12, 0);
   l->setSpacing(4);
-  auto *fechar = new Botao(QColor("#ff5f57"), 0, "Fechar", barra);
-  auto *minimizar = new Botao(QColor("#febc2e"), 1, "Minimizar", barra);
-  auto *maximizar = new Botao(QColor("#28c840"), 2, "Maximizar", barra);
-  for (auto *b : {fechar, minimizar, maximizar}) l->addWidget(b);
+  auto *fechar = new Botao(QColor("#E9524A"), 0, "Fechar", barra);
+  auto *minimizar = new Botao(QColor("#F1AE1B"), 1, "Minimizar", barra);
+  auto *maximizar = new Botao(QColor("#59C837"), 2, "Maximizar", barra);
+  botoes = {fechar, minimizar, maximizar};
+  for (auto *b : std::as_const(botoes)) l->addWidget(b);
   l->addStretch();
   auto *titulo = new QLabel(janela->windowTitle());
   titulo->setObjectName("molduraTitulo");
@@ -73,7 +81,7 @@ Moldura::Moldura(QMainWindow *window, QWidget *body, QWidget *sidebar) : QObject
   connect(janela, &QWidget::windowTitleChanged, titulo, &QLabel::setText);
   l->addWidget(titulo);
   l->addStretch();
-  l->addSpacing(68); // o mesmo dos botões: o título fica no meio da janela
+  l->addSpacing(80); // o mesmo dos botões: o título fica no meio da janela
   connect(fechar, &QAbstractButton::clicked, janela, &QWidget::close);
   connect(minimizar, &QAbstractButton::clicked, janela, &QWidget::showMinimized);
   connect(maximizar, &QAbstractButton::clicked, janela, [this] { janela->isMaximized() ? janela->showNormal() : janela->showMaximized(); });
@@ -94,17 +102,60 @@ Moldura::Moldura(QMainWindow *window, QWidget *body, QWidget *sidebar) : QObject
     alcas << a;
   }
   ajustar();
+  vestir();
+}
+
+bool Moldura::temDesfoque() {
+#ifdef GPUPRO_GURIM
+  return KWindowEffects::isEffectAvailable(KWindowEffects::BlurBehind);
+#else
+  return false;
+#endif
+}
+
+void Moldura::vestir() {
+  // Esquerda: fechar, minimizar, maximizar. Direita: minimizar, maximizar, fechar.
+  auto *l = static_cast<QHBoxLayout *>(barra->layout());
+  const bool esquerda = botoesNaEsquerda();
+  for (auto *b : std::as_const(botoes)) l->removeWidget(b);
+  const QList<QWidget *> ordem = esquerda ? botoes : QList<QWidget *>{botoes[0], botoes[2], botoes[1]};
+  for (int i = 0; i < ordem.size(); ++i) l->insertWidget(i, ordem[i]);
+  l->setDirection(esquerda ? QBoxLayout::LeftToRight : QBoxLayout::RightToLeft);
+  desfocar();
+}
+
+void Moldura::desfocar() {
+#ifdef GPUPRO_GURIM
+  auto *w = janela->windowHandle();
+  if (!w || !janela->isVisible()) return;
+  const QRect area = janela->rect();
+  QRegion regiao(area);
+  if (!janela->isMaximized() && !janela->isFullScreen()) {
+    // O recorte acompanha os cantos redondos, linha a linha, para não sobrar borrão fora deles
+    for (int n = 0; n < kRaio; ++n) {
+      const double d = kRaio - (n + .5);
+      const int x = qMax(0, int(std::ceil(kRaio - std::sqrt(qMax(0., double(kRaio * kRaio) - d * d)) - .5)));
+      for (int y : {n, area.height() - 1 - n}) {
+        regiao -= QRect(0, y, x, 1);
+        regiao -= QRect(area.width() - x, y, x, 1);
+      }
+    }
+  }
+  KWindowEffects::enableBlurBehind(w, visual().fundo == "vidro", regiao);
+#endif
 }
 
 QString Moldura::folha() const {
   const bool cheia = janela->isMaximized() || janela->isFullScreen();
   const int r = cheia ? 0 : kRaio;
+  QColor fundo = visual().op;
+  fundo.setAlphaF(visual().cobre);
   return QString("QMainWindow,QWidget#molduraAlca{background:transparent;}"
-                 "QWidget#molduraBarra{background:#0a0a0e;border-top-left-radius:%1px;border-top-right-radius:%1px;}"
+                 "QWidget#molduraBarra{background:%2;border-bottom:1px solid %3;border-top-left-radius:%1px;border-top-right-radius:%1px;}"
                  "QLabel#molduraTitulo{font-weight:600;}"
-                 "QWidget#molduraCorpo{background:#0a0a0e;border-bottom-left-radius:%1px;border-bottom-right-radius:%1px;}"
+                 "QWidget#molduraCorpo{background:%2;border-bottom-left-radius:%1px;border-bottom-right-radius:%1px;}"
                  "QFrame#sidebar{border-bottom-left-radius:%1px;}")
-      .arg(r);
+      .arg(r).arg(corCss(fundo), corCss(visual().l1));
 }
 
 void Moldura::ajustar() {
@@ -122,7 +173,7 @@ void Moldura::ajustar() {
 
 bool Moldura::eventFilter(QObject *o, QEvent *e) {
   if (o == janela) {
-    if (e->type() == QEvent::Resize || e->type() == QEvent::Show) ajustar();
+    if (e->type() == QEvent::Resize || e->type() == QEvent::Show) { ajustar(); QTimer::singleShot(0, this, [this] { desfocar(); }); }
     if (e->type() == QEvent::WindowStateChange) {
       ajustar();
       // cantos retos com a janela cheia

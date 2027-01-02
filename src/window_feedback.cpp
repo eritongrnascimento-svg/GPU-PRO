@@ -6,23 +6,16 @@ QWidget *MainWindow::feedbackPage() {
   feedbackInfo->setWordWrap(true);
   l->addWidget(feedbackInfo);
   auto *explain = new QLabel(
-      "Gere um arquivo para enviar manualmente ao desenvolvedor. Contém resultados, métodos, "
-      "configurações, identificação técnica da GPU e telemetria dos testes. Não inclui "
-      "UUID/serial, hostname, usuário, processos, argumentos de jogos ou logs brutos. Não há "
-      "servidor, upload automático ou modelo neural treinado nesta versão.");
+      "O relatório é um arquivo que você lê antes de salvar e envia se quiser. Leva os resultados dos testes, a "
+      "identificação técnica da placa e as leituras feitas durante eles. Não leva seu nome, o nome do computador, "
+      "números de série, processos nem jogos. Nada é enviado sozinho.");
   explain->setWordWrap(true);
   l->addWidget(explain);
-  auto *exportButton = new QPushButton("Gerar feedback · revisar e salvar JSON");
-  auto *diagnose = new QPushButton("Verificar dependências e sensores");
-  l->addWidget(exportButton);
+  auto *exportButton = new QPushButton("Gerar relatório");
+  auto *diagnose = new QPushButton("Verificar o sistema");
+  exportButton->setProperty("pri", true);
   l->addWidget(diagnose);
-  auto *description =
-      new QLabel("Dados importados são referências não verificadas. O aplicativo não aplica "
-                 "overclock recebido de outras pessoas. O banco SQLite mantém os testes locais; "
-                 "cada página exibe os três mais recentes da GPU selecionada. Arquivos importados "
-                 "são validados, sanitizados e deduplicados por ID.");
-  description->setWordWrap(true);
-  l->addWidget(description);
+  l->addWidget(exportButton);
   l->addStretch();
   connect(exportButton, &QPushButton::clicked, this, &MainWindow::generateFeedback);
   connect(diagnose, &QPushButton::clicked, this, [this] {
@@ -60,10 +53,10 @@ void MainWindow::refreshFeedback() {
   if (!feedbackInfo || !repository)
     return;
   feedbackInfo->setText(
-      QString("Banco local: %1 testes próprios · %2 registros importados (não verificados).\n%3")
+      QString("%1 testes guardados neste computador · %2 importados, sem verificação.\n%3")
           .arg(repository->count())
           .arg(repository->count("imported"))
-          .arg(repository->error.isEmpty() ? "Tensão e power limit bloqueados para escrita."
+          .arg(repository->error.isEmpty() ? QString()
                                            : "Banco indisponível: " + repository->error));
 }
 void MainWindow::generateFeedback() {
